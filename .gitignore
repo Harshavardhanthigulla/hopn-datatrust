@@ -11,5 +11,6 @@ __pycache__/
 .pytest_cache/
 .DS_Store
 *.log
+.qa/
 AI_LOG.md
 frontend/AGENTS.md
