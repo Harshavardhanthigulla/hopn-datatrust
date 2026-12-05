@@ -1,0 +1,96 @@
+customer_id,full_name,email,signup_date,country,city,amount
+00001,Clara Dubois,clara.dubois@example.com,25.08.2025,Germany,Hamburg,4582.28
+00002,Anna Laurent,anna.laurent@example.com,2026-01-20,Austria,Vienna,2604.51
+00003,Hannah Schmidt,hannah.schmidt@example.com,2025-04-23,France,paris,4109.50
+00004,Lea Bakker,,2026-03-21,Austria,Vienna,2040.95
+00005,Lea Visser,lea.visser@example.com,26 Dec 2026,Netherlands,Amsterdam,3291.46
+00006,Felix Dubois,felix.dubois@example.com,2025-09-28,Germany,Hamburg,405.14
+00007,Jonas Brandt,jonas.brandt@example,26 Nov 2025,Germany,Hamburg,540.49
+00008,Jonas Visser,jonas.visser@example.com,21 Sep 2026,France,Lyon,114.87
+00009,Theo Larsen,theo.larsen@example.com,03/04/2026,Austria,Vienna,2806.14
+00010,Lukas Visser,lukas.visser@example.com,2026-03-27,France,Paris,2177.64
+00011,Lukas Dubois,lukas.dubois@example.com,22 Nov 2025,Germany,N/A,4178.77
+00012,Jonas Novak,jonas.novak@example.com,18 Jun 2025,Germany,Hamburg,4364.00
+00013,Noah Bakker,noah.bakker@example.com,2026-08-13,Netherlands,Amsterdam ,2993.39
+00014,Lea Keller,lea.keller@example.com,2025-04-15,Germany,Hamburg,4001.08
+00015,Lina Larsen,lina.larsenexample.com,28 Mar 2025,Netherlands,Amsterdam,1372.33
+00016,Anna Bakker,anna.bakker@example.com,19 Apr 2026,Netherlands,Amsterdam,2573.51
+00017,Noah Gruber,noah.gruber@example.com,2026-08-27,Austria,Vienna,2050.28
+00018,Theo Rossi,theo.rossi@example.com,20 Jan 2026,Germany,Berlin,1824.00
+00019,Lea Schmidt,lea.schmidt@example.com,2025-04-15,Germany,Berlin,2726.09
+00020,Marie Novak,marie.novak@example.com,2026-02-30,Netherlands,Amsterdam,4437.16
+00021,Hannah Visser,hannah.visser@example.com,28.04.2026,Austria,Vienna,1579.12
+00022,Anna Gruber,anna.gruber@example.com,26.06.2026,Germany,Berlin,3845.93
+00023,Felix Fischer,felix.fischer@example.com,25 Jan 2025,Germany,Berlin,null
+00024,Henry Novak,henry.novak@example.com,2025-04-27,Germany,Hamburg,3476.23
+00025,Emma Larsen,emma.larsen@example.com,15.04.2026,France,Paris,4528.12
+00026,Henry Moreau,henry.moreau@example.com,2025-02-20,GERMANY,Berlin,3349.62
+00027,Sofia Fischer,sofia.fischer@example.com,2025-07-14,France,Lyon,3124.00
+00028,Jonas Bakker,jonas.bakker@example.com,22.08.2026,France,Lyon,4572.84
+00029,Oskar Keller,oskar.keller@@example.com,19.03.2026,Austria,Vienna,1803.07
+00030,Leon Bakker,leon.bakker@example.com,2025-12-23,Netherlands,Amsterdam,430.74
+00031,Mila Visser,mila.visser@example.com,2025-01-15,France,Lyon,581.76
+00032,Lukas Laurent,lukas.laurent@example.com, ,Germany,Berlin,2036.74
+00033,Lukas Jansen,lukas.jansen@example.com,15.10.2025,Netherlands,Amsterdam,4801.72
+00034,Mila Bakker,mila.bakker@example.com,19 May 2026, Netherlands,Amsterdam,2593.30
+00035,Lukas Brandt,lukas.brandt@example.com,22.03.2026,France,Paris,2610.96
+00036,Mila Keller,mila.keller@example.com,2025-08-16,Germany,Berlin,4424.27
+00037,Lina Rossi,lina.rossi@example.com,07/11/2025,Netherlands,Amsterdam,2021.47
+00038,Mila Rossi,mila.rossi@example.com,22 Aug 2025,France,Paris,4353.01
+00039,Paul Schmidt,paul.schmidt@example.com,2026-11-16,Austria,Vienna,2186.14
+00040,Clara Fischer,clara.fischer@example.com,22 May 2025,Germany,Berlin,1745.91
+00041,Ida Brandt,ida.brandt@example.com,21 Nov 2025,France,Paris,"12,50"
+00042,Anna Fischer,anna.fischer@example.com,26.11.2025,Germany,Berlin,381.00
+00043,Leon Rossi,leon.rossi@example.com,2025-11-21,France,Paris,3639.70
+00044,Lea Novak,lea.novak@example.com,2026-09-13,Austria,Vienna,636.88
+00045,Elias Fischer,elias.fischer@example.com,17.06.2025,Germany,HAMBURG,1064.05
+00046,Sofia Gruber,sofia.gruber@example.com,2026-01-24,France,Paris,2064.85
+00047,Mila Laurent,mila.laurent@example.com,26 Sep 2026,Germany,Berlin,1286.30
+00048,Lukas Larsen,lukas.larsen@example.com,2025-07-13,,Hamburg,2741.52
+00049,Hannah Dubois,hannah.dubois@example.com,18 May 2025,Austria,Vienna,905.48
+00050,Felix Novak,felix.novak@example.com,19.04.2026,Germany,Berlin,2884.39
+00051,Theo Visser,theo.visser@example.com,19.01.2025,Germany,Hamburg,2709.35
+00052,Paul Larsen,paul.larsen@example.com,25 Jun 2026,Germany,Berlin,4412.42
+00053,Paul Rossi,paul.rossi@example.com,soon,Germany,Berlin,2194.04
+00054,Marie Visser,marie.visser@example.com,23.06.2026,Germany,Berlin,4986.65
+00055,Theo Brandt,theo.brandt@example.com,19.10.2026,Germany,Berlin,383.90
+00056,Mila Moreau,mila.moreau@example.com,19.09.2025,France,Lyon,3553.08
+00057,Hannah Keller,hannah.keller@example.com,23 Oct 2026,Austria,Vienna,1040.92
+00058,Jonas Keller,jonas.keller@example.com,26.11.2026,France,Paris,3316.89
+00059,Emma Laurent,emma.laurent@example.com,26 Apr 2025,france,Paris,3125.86
+00060,Lukas Gruber,lukas.gruber@example.com,22.10.2025,Austria,Vienna,4508.00
+00061,Oskar Schmidt,n/a,26 Apr 2026,France,Paris,4989.83
+00062,Emma Dubois,emma.dubois@example.com,27 Aug 2026,France,Paris,1770.65
+00063,Clara Visser,clara.visser@example.com,15.11.2025,France,Lyon,4242.84
+00064,Ida Dubois,ida.dubois@example.com,20 Feb 2026,Austria,Vienna,2562.28
+00065,Felix Rossi,felix.rossi@example.com,2025-01-14,Germany,Hamburg,3912.78
+00066,Marie Moreau,marie.moreau@example.com,19 Jul 2026,Germany,Berlin,3165.63
+00067,Clara Gruber,clara.gruber@example.com,2025-03-13,France,Lyon,3502.28
+00068,Lukas Fischer,lukas.fischer@example.com,2026-01-20,Germany,Hamburg,3759.17
+00069,Oskar Moreau,oskar.moreau@example.com,26 Aug 2026,France,Lyon,3672.20
+00070,Lina Visser,lina.visser@example.com,2026-08-21,Austria,Vienna,2291.98
+00071,Lea Rossi,lea.rossi@example.com,20.11.2026,Netherlands,Amsterdam,abc
+00072,Paul Moreau,paul.moreau@example.com,21.04.2026,Austria,Vienna,2639.69
+00073,Mila Jansen,mila.jansen@example.com,20.03.2025,Germany,Berlin,1271.90
+00074,Sofia Bakker,sofia.bakker@example.com,26.07.2025,Germany,Hamburg,4465.59
+00075,Mila Brandt,mila.brandt@example.com,26.04.2025,France,Lyon,4804.89
+00076,Mila Larsen,mila.larsen@example.com,02/09/2026,Germany,Berlin,2466.96
+00077,Jonas Fischer,jonas.fischer@example.com,20.09.2026,France,Lyon,1817.34
+00078,Emma Gruber,emma.gruber@example.com,25.01.2026,France,Lyon,3332.92
+00079,Clara Laurent,clara.laurent@example.com,13.03.2026,Germany,Hamburg,4868.72
+00080,Emma Fischer,emma.fischer@example.com,2025-02-26,Austria,Vienna,3802.23
+00081,Lina Gruber,lina.gruber@example.com,2026-07-23,Germany,Berlin,3744.41
+00082,Paul Fischer,paul.fischer@example.com,26.05.2026,France,Paris,690.60
+00083,Lukas Rossi,lukas.rossi@example.com,20 Jun 2025,Germany,Berlin,582.99
+00084,Paul Dubois,paul.dubois@example.com,2025-01-20,Austria,Vienna,186.79
+00085,Ida Laurent,ida.laurent@example.com,28 Mar 2025,Germany,Hamburg,957.72
+00086,Jonas Dubois,jonas.dubois@example.com,21.12.2026,Germany,Hamburg,1394.77
+00087,Elias Brandt,elias.brandt@example.com,2025-03-22,Netherlands,Amsterdam,4760.03
+00088,Marie Bakker,marie.bakker@example.com,2026-07-19,France,Paris,4870.88
+00089,Felix Duboi,felix.dubois@example.com,2025-09-28,Germany,Hamburg,405.14
+00090,Theo Ross,theo.rossi@example.com,20 Jan 2026,Germany,Berlin,1824.00
+00091,Theo Visse,theo.visser@example.com,19.01.2025,Germany,Hamburg,2709.35
+00010,Lukas Visser,lukas.visser@example.com,2026-03-27,France,Paris,2177.64
+00028,Jonas Bakker,jonas.bakker@example.com,22.08.2026,France,Lyon,4572.84
+00065,Felix Rossi,felix.rossi@example.com,2025-01-14,Germany,Hamburg,3912.78
+,,,,,,

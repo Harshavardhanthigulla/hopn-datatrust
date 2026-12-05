@@ -1,0 +1,8 @@
+import { ContactCta, PageIntro } from "../../components/page-parts";
+import { pageMetadata } from "../../lib/site";
+export const metadata = pageMetadata("How it works", "Find data and process failures, fix recurring causes, and monitor quality over time.", "/how-it-works/");
+export default function Page() { return <main id="main" className="container"><PageIntro eyebrow="How it works" title="Follow the problem to its source."><p>A practical sequence: understand the failure, resolve its cause, and make the improvement last.</p></PageIntro><div className="process-list">
+  <article><h2>Find</h2><div><h3>Make the cost of poor quality visible.</h3><p>Start with a defined dataset and the process around it. Inspect missing values, duplicates, invalid formats and handoff failures. Agree which findings matter most to the business.</p><p className="deliverable">You receive: an assessment, process findings and a prioritised action plan.</p></div></article>
+  <article><h2>Fix</h2><div><h3>Resolve the cause, then automate the check.</h3><p>Agree the rules with the people who own the data. Correct what can be corrected safely and route uncertain cases for review. Put validation where errors enter the process.</p><p className="deliverable">You receive: agreed fixes, automated checks and handover documentation.</p></div></article>
+  <article><h2>Keep fixed</h2><div><h3>Make quality part of everyday operations.</h3><p>Track quality over time, notify the right owner when it changes, and review recurring exceptions. Update the rules as the business and its data evolve.</p><p className="deliverable">You receive: monitoring, alerts and regular quality reviews.</p></div></article>
+  </div><ContactCta /></main>; }
