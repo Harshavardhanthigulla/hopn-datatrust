@@ -1,157 +1,218 @@
 # HOPn DataTrust
 
-A Next.js static site with a FastAPI + Pandas "Data Quality Check" API.
-Done: seven responsive pages, CSV analysis API, interactive demo and downloads, contact form wiring, and local verification.
-Pending: Formspree configuration and real delivery test, deployment, live verification and submission materials.
+A Next.js + TypeScript website with a FastAPI + Pandas CSV quality demo. The site explains Find / Fix / Keep fixed and the three service packages. The demo gives an explained score, issue examples, row routing and downloads without retaining uploads.
 
-## Local setup (Windows PowerShell)
+Repository: https://github.com/Harshavardhanthigulla/hopn-datatrust
 
-Backend, from the repository root:
+**Status:** implemented and verified locally; Formspree accepted a synthetic test enquiry. Render deployment, live website/API URLs and the final recording are pending. The working branch is `dev`.
+
+## Run locally
+
+Prerequisites: Python 3.13 and Node.js 22.14 or newer in the Node 22 line. Start commands below from the repository root. Docker is optional locally.
+
+### Windows PowerShell
+
+One-time installation:
 
 ```powershell
 python -m venv backend/.venv
 backend/.venv/Scripts/python -m pip install -r backend/requirements.txt
-cd backend
-.venv/Scripts/python -m uvicorn app.main:app --reload --port 8000
+npm.cmd --prefix frontend ci
 ```
 
-Frontend, in a second terminal:
+Start the API in one terminal:
 
 ```powershell
-cd frontend
-npm.cmd ci
-Copy-Item .env.example .env.local
-npm.cmd run dev
+backend/.venv/Scripts/python -m uvicorn app.main:app --app-dir backend --reload --port 8000
 ```
 
-Open http://localhost:3000. The connection status calls http://localhost:8000/health.
-On macOS/Linux, use `.venv/bin/python` and `npm` instead.
-Environment examples are templates; the API reads process environment variables, not `.env` files automatically.
-Set `$env:ALLOWED_ORIGINS` before starting the API if changing the frontend origin.
+Start the website in a second terminal:
 
-## Build and later deployment
+```powershell
+npm.cmd --prefix frontend run dev
+```
 
-Run `npm.cmd run build` in `frontend`; static output is `frontend/out`.
-Static export follows https://nextjs.org/docs/app/guides/static-exports.
-Render Static Site: root `frontend`, build `npm ci && npm run build`, publish `out`.
-Set `NEXT_PUBLIC_API_URL` before building; changing it requires a rebuild.
-Render API: Docker service with root `backend`, health path `/health`.
-Set `ALLOWED_ORIGINS` to the exact frontend origin (plus localhost if needed), comma-separated.
-Docker uses `PORT`, defaulting to 8000. Nothing has been pushed or deployed.
+### macOS / Linux
 
-## Scope and design
+One-time installation:
 
-One restrained, responsive homepage establishes Find / Fix / Keep fixed. System fonts avoid a network font dependency.
-The shared layout quietly checks API readiness on page navigation. The demo has its own visible readiness check, with up to 90 seconds for a cold start and a separate 120-second analysis timeout. Requests can be cancelled. Health requests do not guarantee uptime.
-No database or credentials are used.
+```bash
+python3 -m venv backend/.venv
+backend/.venv/bin/python -m pip install -r backend/requirements.txt
+npm --prefix frontend ci
+```
 
-## Frontend (Step 5)
+Start the API in one terminal:
 
-Routes: `/`, `/how-it-works/`, `/packages/`, `/who-its-for/`, `/ai-agents/`, `/demo/`, `/contact/`.
-The content pages are static; only navigation, API readiness, the demo and the contact form need client-side interaction.
-The design uses a restrained green/ink palette, system fonts, semantic headings, visible focus, a skip link, labelled controls and a mobile navigation toggle. No customer stories or compliance guarantees are invented.
+```bash
+backend/.venv/bin/python -m uvicorn app.main:app --app-dir backend --reload --port 8000
+```
 
-The demo sends raw CSV bytes directly to FastAPI. It renders inferred types, completeness, every deduction, ranked issue examples and routing. Only the first 100 routing rows appear on screen; the JSON download includes all row routes and reasons. Downloads are generated locally with Blob URLs. Results are not placed in local storage. The cleaned CSV contains only accepted/flagged rows; the JSON report does not reconstruct all original values.
+Start the website in a second terminal:
 
-Package quote links preselect the package in the contact form. Durations and scope are indicative assumptions for this assignment.
+```bash
+npm --prefix frontend run dev
+```
 
-Environment variables (copy `frontend/.env.example` to `.env.local`):
+Open **http://localhost:3000**. Defaults work without copying environment files. Stop servers with Ctrl+C. Do not mix localhost and your LAN address accidentally; they are different browser origins.
 
-- `NEXT_PUBLIC_API_URL`: API origin; defaults to `http://localhost:8000`.
-- `NEXT_PUBLIC_SITE_URL`: frontend origin, used in canonical URLs, Open Graph and sitemap; defaults to `http://localhost:3000`. Set the deployed URL before the final build.
-- `NEXT_PUBLIC_FORMSPREE_ID`: public Formspree form identifier, not a secret. Leave empty during local work; the page clearly indicates that enquiries cannot be sent. Set it before deployment and test delivery.
+## Configuration and deployment
 
-All three are build-time values: rebuild after changes. Never put private credentials in `NEXT_PUBLIC_` variables.
-The contact form uses native required/email/length validation plus checks for whitespace-only required values, a hidden `_gotcha` honeypot, a submission timeout, and success/error states. Unlike CSV uploads, contact enquiries are retained by Formspree and the destination inbox. Formspree integration references: [AJAX submissions](https://help.formspree.io/articles/building-your-form/submit-forms-with-javascript-ajax/) and [honeypot filtering](https://help.formspree.io/articles/building-your-form/honeypot-spam-filtering/).
+Copy `frontend/.env.example` to `frontend/.env.local` only when overriding local defaults. For hosting, set variables in Render instead. Public frontend variables are baked in at build time: rebuild after changes.
 
-### Local verification
+| Variable | Location | Value |
+|---|---|---|
+| `NEXT_PUBLIC_API_URL` | Frontend | Full API URL; local default `http://localhost:8000` |
+| `NEXT_PUBLIC_SITE_URL` | Frontend | Full website URL for canonical, Open Graph and sitemap; local default `http://localhost:3000` |
+| `NEXT_PUBLIC_FORMSPREE_ID` | Frontend | Public Formspree form ID; no default |
+| `ALLOWED_ORIGINS` | API | Comma-separated full website origins, no paths; default `http://localhost:3000` |
+| `NODE_VERSION` | Website build on Render | `22.14.0` |
+| `PORT` | API container | Supplied by Render; defaults to `8000` |
 
-- Production static export and TypeScript checks passed; all 10 backend tests passed.
-- Headless Edge checked all seven routes and page metadata, real sample analysis (62.1; routes 66/15/10/4), clean upload (100), the 100-row display cap, CSV and JSON downloads, malformed/empty/non-CSV/oversized file errors, package preselection and form validation.
-- Mobile checks at 390px found no page overflow, including after results; menu open/close and Escape handling passed. No browser JavaScript errors were observed.
-- The production `out` directory was served independently and checked in Edge: hydration, real sample analysis, bounded routing-table height, navigation and package query preselection passed.
-- Real Formspree delivery, deployed cold-start behaviour, Lighthouse and Docker validation remain for the deployment stage.
+Backend `.env.example` documents variables; the API reads process variables, not `.env` files automatically. Never put private credentials in `NEXT_PUBLIC_` variables.
 
-## Data Quality Check
+### Contact form (Formspree)
 
-API endpoints:
-- `POST /api/check`: the CSV goes in as the raw request body.
-- `GET /api/sample.csv`: the synthetic sample.
-- `GET /health`: readiness check.
+Create a form at Formspree and put its ID in `NEXT_PUBLIC_FORMSPREE_ID` (`frontend/.env.local` locally, an environment variable on Render). The value `your-form-id` in `.env.example` is only a placeholder. The form ID is public, not a secret. The receiving inbox is set in the Formspree dashboard, not in this code. Keep the email field named `email` so replies reach the visitor. The page shows a success message; the free plan sends the visitor no confirmation email. If submissions return 403, check the form's reCAPTCHA and allowed-domain settings. Formspree and the inbox retain enquiries, independently of demo uploads.
 
-Uploads are limited to 5 MB, enforced on the server while reading. The file is analysed in memory and discarded. Nothing is written to disk, logged or cached.
+### Render setup
 
-Every value is read as text, so identifiers such as `00123` keep their leading zeros.
-The delimiter (`,` `;` tab `|`) is detected automatically. Files must be UTF-8; a byte-order mark (BOM) is accepted.
-The whole file is rejected with the line number if any row has a different number of values than the header. We reject rather than guess, because a shifted row would quietly put values under the wrong columns.
-Header names must be unique and non-empty. `_row` and `_route` are reserved for the results.
-Blank lines are skipped. A row of only delimiters (`,,,`) is an empty record and gets Reject.
+Use this repository, branch `dev`, for both services. No database or paid service is needed.
 
-**Checks**
+| Setting | API | Website |
+|---|---|---|
+| Service | Web Service | Static Site |
+| Root directory | `backend` | `frontend` |
+| Runtime | Docker | Static |
+| Plan | Free | Static hosting |
+| Build | Dockerfile | `npm ci && npm run build` |
+| Publish directory | Not applicable | `out` |
+| Health endpoint | `/health` | Not applicable |
 
-| Check | Rule |
-|---|---|
-| Completeness | Blank, whitespace-only, `null` and `N/A` count as missing. |
-| Exact duplicates | Identical rows after the first occurrence. |
-| Validity | Each column is typed as email, date, number or text. Column names containing `email` or a `date` word (`signup_date`, `dob`) are trusted on their own, so a fully broken email column is still checked. Number words (`amount`, `total`, …) need 50% of values to match. With no hint, 80%. Uncertain columns stay text and are never flagged as invalid. |
-| Consistency (our choice) | In short categorical text columns (few, repeated values): surrounding spaces, or a different capitalisation from the most common form (`berlin` vs `Berlin`). It does not catch spelling mistakes (`Berln`). Identifier and code columns (`id`, `code`, `sku`, `ref`, …) are skipped because their case can matter. Chosen over timeliness because it needs no assumptions about what "recent" means for a given dataset. |
-| Suspected duplicates | Approximate. Uses a name/company column (picked automatically, and the result says which one). Values are normalised for case, punctuation and spacing, sorted, and each is compared with its next 5 neighbours (`difflib`, similarity ≥ 0.90). The rate is over eligible rows: empty rows, exact duplicates and names outside 4–60 characters are excluded. This can miss matches, and similar names do not prove the same record. |
+1. Create the API service and record its actual HTTPS URL. Use one process/worker: the analysis lock is process-local.
+2. Create the Static Site. Set `NODE_VERSION`, the API URL, the assigned website URL and the Formspree ID before its final build.
+3. Set the API's `ALLOWED_ORIGINS` to the exact assigned website origin. Add localhost only if you still need local testing against the live API.
+4. Rebuild the website after final URLs are set. No blanket SPA rewrite is required: Next exports a directory for each route.
+5. Test the public site in a logged-out browser, including real contact delivery. Add the verified website/API links here before submission.
 
-**Supported date formats**: `YYYY-MM-DD`, `DD.MM.YYYY` and `DD Mon YYYY` (e.g. `05 Dec 2026`).
-For slash dates, both readings (DD/MM and MM/DD) are tried:
-- **One real date** (`25/04/2026`): converted.
-- **Two different real dates** (`03/04/2026`): ambiguous. Never converted, and the row is flagged.
-- **Both parts equal** (`03/03/2026`): reads the same either way, so it is converted.
-- **No real date** (`00/04/2026`): invalid.
+Render API cold starts can delay the first request. The site checks readiness for up to 90 seconds before sending an upload, then allows up to 120 seconds for processing. Other pages warm the API quietly. This is not an uptime guarantee. Keep services active for seven days after submission, check daily, and record any interruption.
 
-Times (`2026-01-05 10:30`) are not a supported format.
+Hosting reference: https://render.com/docs/free
+Static export reference: https://nextjs.org/docs/app/guides/static-exports
 
-**Score.** The score starts at 100. Each check deducts `min(cap, cap × rate ÷ full-at rate)` points:
+### LAN testing, only if needed
 
-| Check | Cap | Cap reached at |
-|---|---:|---:|
-| Missing cells (of all cells) | 30 | 10% |
-| Exact duplicate rows (of all rows) | 20 | 5% |
-| Invalid values (of non-empty cells in typed columns) | 30 | 5% |
-| Inconsistent values (of non-empty cells in categorical columns) | 15 | 10% |
-| Suspected duplicates (of rows with a name value) | 5 | 5% |
+For another device on your network, set `NEXT_PUBLIC_API_URL=http://YOUR_PC_IP:8000`, bind Uvicorn with `--host 0.0.0.0`, and add `http://YOUR_PC_IP:3000` to `ALLOWED_ORIGINS`. Restart both processes. For example, set backend variables with `$env:ALLOWED_ORIGINS="..."` in PowerShell, or `export ALLOWED_ORIGINS="..."` in bash. A phone's localhost points to the phone, not your computer. CORS controls browser access; it is not authentication.
 
-The caps add up to 100, so the score never goes below 0. The displayed score is 100 minus the rounded deductions, so the numbers always reconcile.
-A check with nothing to assess shows "Not assessed" and costs nothing. Fuzzy matches are suspicions, so they carry the smallest cap.
-The caps and thresholds are illustrative values for this demo, not industry standards; they are deliberately strict (5% duplicate rows already costs the full 20 points). They were set so that the deliberately dirty sample scores between 55 and 75 (a test checks this).
-The score measures these checks only, not whether the data is correct for the business.
+## Design decisions and assumptions
 
-**Routing.** If a row has several issues, the most severe route wins.
+**Decisions**
+
+- **Static website, separate API.** The pages are exported as static files, so they load without waiting for a server. Only the demo depends on the free API waking up.
+- **Consistency rather than timeliness.** An uploaded CSV carries no agreed reference date or freshness rule, so a timeliness score would rest on an invented one. Spacing and capitalisation variants can be measured from the file itself and fixed safely.
+- **Explainable rules rather than a model.** Every point lost traces to a count, a denominator and a published threshold.
+- **Nothing is stored.** The CSV is the raw request body, processed in memory; downloads are built in the browser.
+- **A person decides uncertain cases.** Similar names and ambiguous dates are flagged, not removed or guessed.
+
+**Assumptions**
+
+- Input is a UTF-8 CSV with a header row. There is no user-supplied schema, so column types are inferred from names and values, and no field is treated as required.
+- Numbers use a dot as the decimal separator.
+- The "cleaned file" means rows safe enough to pass on (Pass and Pass with flag). Missing values are left empty, never filled.
+
+## Checks, score and routing
+
+All cells initially remain text, preserving identifiers such as `00123`. UTF-8/BOM CSVs are accepted, with comma, semicolon, tab or pipe detected. Headers must be unique and non-empty. `_row` and `_route` are reserved, except in a cleaned download: when they are the first two columns and hold row numbers and Pass / Pass with flag, they are ignored so the file can be checked again. A cleaned file need not score 100, because missing values, ambiguous dates and suspected duplicates are left for a person to resolve. Malformed row widths and invalid CSV syntax are rejected. Blank physical lines are skipped; delimiter-only records are retained and rejected as empty records.
+
+**All limits apply:** 5,242,880 bytes, 100,000 data rows, 200 columns, 1,000,000 data cells (rows times columns). The dimensions are checked while parsing, before building the table. These additional demo limits protect free hosting; a byte limit alone does not bound row count or response size. Only one analysis runs at once per API process; other requests receive HTTP 503 with a short retry instruction. An upload that takes longer than 60 seconds to arrive gets HTTP 408, so a stalled connection cannot hold that slot.
+
+| Dimension | Rule | Maximum deduction / threshold |
+|---|---|---|
+| Completeness | Blank, whitespace, `null` and `N/A` are missing | 30 points at 10% missing cells |
+| Duplicates: exact | Identical parsed rows after the first copy | 20 points at 5% of all rows |
+| Duplicates: suspected | One text column, normalised and sorted; compare next five neighbours at similarity >= 0.90 | 5 points at 5% of eligible rows |
+| Validity | Email/date name hints; numeric name hints need 50% matching values; no hint needs 80% | 30 points at 5% invalid non-empty typed cells |
+| Consistency | Spaces and case variants in short categorical text; skip identifier/code columns | 15 points at 10% inconsistent eligible cells |
+
+Duplicates is one 25-point category, with exact and suspected subchecks. Fuzzy matching is approximate: similar names do not prove duplicate people. Empty records, exact copies, and normalised values outside 4-60 characters are excluded. Early-character typos can separate similar values in sorted order and be missed. Suspected matches receive a warning, not automatic quarantine.
+
+Each deduction is `min(cap, cap * affected_rate / threshold)`, rounded to one decimal. Score = 100 minus the displayed deductions. Nothing eligible means **Not assessed**, not a successful check. These are illustrative, strict thresholds, not industry standards; the score is not a percentage of correct records. Dimensions overlap: a duplicate row can also contain an invalid value. Completeness describes the whole original file, including rejected rows.
+
+Dates: `YYYY-MM-DD`, `DD.MM.YYYY`, `DD Mon YYYY`. For slash dates, try DD/MM and MM/DD: one distinct valid calendar date converts; two distinct readings are flagged and preserved; no valid reading is invalid. Equal parts (`03/03/2026`) convert safely. Date-time strings are not supported. Numeric formats use a dot decimal and optional comma thousands separators; decimal-comma input is a documented limitation, not guessed from the CSV delimiter.
 
 | Route | Rule |
 |---|---|
-| Reject | Fully empty row, or a later copy of an exact duplicate |
-| Quarantine | Invalid email, date or number, or a suspected near-duplicate (the later of the two rows) |
-| Pass with flag | Missing values, inconsistent capitalisation or spacing, or an ambiguous date |
-| Pass | No issues |
+| Pass | No detected issue |
+| Pass with flag | Missing value, inconsistent formatting, ambiguous date or suspected duplicate |
+| Quarantine | Invalid email, date or number |
+| Reject | Entirely empty record or extra exact copy |
 
-Required fields are not guessed: that needs a schema, which this demo doesn't have.
+The most severe issue wins. Required business fields are not guessed. Top issues are ranked by severity times affected rows, with up to three examples per issue and ten issue groups displayed.
 
-**Cleaned file.** Contains Pass and Pass-with-flag rows, with `_row` and `_route` columns added. The cleaning is conservative:
-- trims spaces and turns placeholders into empty cells
-- converts unambiguous dates to ISO
-- uses the most common capitalisation in categorical columns
-- leaves names, identifiers and ambiguous dates unchanged
+## API and downloads
 
-The issues report (JSON) gives every row's route and reasons, including rows excluded from the cleaned file. It does not repeat every original value; up to 3 example rows per top issue are included in full.
+- `GET /health`: running process check.
+- `GET /api/sample.csv`: deterministic synthetic practice data.
+- `POST /api/check`: raw CSV body, not multipart. Returns JSON; error responses contain a readable `detail`.
 
-**Sample data.** `backend/scripts/make_sample.py` generates `backend/app/sample.csv` deterministically: 95 synthetic rows, invented names and `example.com` emails only, with planted problems for every route.
+Rules version `1.1` uses **compact routing**: `routing.rows` contains only non-Pass rows, `routing.default_route` is `Pass`, and `file.rows` gives the complete row range. Each exception includes its row number, route, reason codes, affected columns and related row where applicable. `reason_codes` explains codes once. Deploy frontend and API together because this changes the previous response contract.
 
-**Tests**
+The frontend reconstructs only the first 100 rows for the table. The JSON download reconstructs every row decision, including Pass rows, without duplicating the cleaned CSV. It includes selected example values, not every original value; keep the original file.
+
+The cleaned CSV keeps Pass and Pass-with-flag rows, adds `_row` and `_route`, trims whitespace, turns missing placeholders into empty cells, normalises eligible category case, and standardises unambiguous dates. It preserves the input delimiter and includes a UTF-8 BOM for Excel. Formula-like text and headings beginning with `=`, `+`, `-` or `@` (after leading whitespace) get an apostrophe prefix; valid signed numeric literals remain unchanged. This is an intentional export transformation, not an edit to the source file. Review flagged rows before downstream use.
+
+Uploads are processed in memory; file contents are not saved to disk or application logs. Analysis responses use `Cache-Control: no-store`; no browser local storage is used. Responses may be compressed in transit. Contact submissions are the separate retention exception described above.
+
+## Optional verification commands
+
+Backend tests, from the repository root (Windows):
 
 ```powershell
-cd backend
-.venv/Scripts/python -m pip install -r requirements-dev.txt
-.venv/Scripts/python -m pytest
+backend/.venv/Scripts/python -m pip install -r backend/requirements-dev.txt
+backend/.venv/Scripts/python -m pytest backend/tests -q
 ```
 
-**Performance.** Measured on a laptop with two synthetic 4.9 MB files (~60,000 rows each):
-- distinct names: about 3.5 s
-- every name a near-twin of another: about 6 s
+Backend tests (macOS/Linux):
 
-These are measured cases, not guaranteed bounds. Render's free tier is slower.
+```bash
+backend/.venv/bin/python -m pip install -r backend/requirements-dev.txt
+backend/.venv/bin/python -m pytest backend/tests -q
+```
+
+Frontend checks: run `npm --prefix frontend test`, `npm --prefix frontend run typecheck`, and `npm --prefix frontend run build` (use `npm.cmd` on Windows). The export is `frontend/out`.
+
+Docker verification, from the repository root, with Docker running:
+
+```bash
+docker build -t hopn-datatrust-api:local backend
+docker run --rm -p 8000:8000 -e PORT=8000 hopn-datatrust-api:local
+```
+
+Stop any native API on port 8000 first. Docker is the hosting package, not an extra service or database. The container runs Python 3.13.1 and honours Render's PORT.
+
+## Measured performance
+
+`backend/scripts/benchmark.py` generates 40,000 synthetic rows by 8 columns in memory: 5,080,057 input bytes and 320,000 cells. On the local Windows/Python 3.13.1 run it took 4.175 seconds, produced 5,632,643 uncompressed response bytes (including cleaned CSV), and reached 137.6 MB peak process memory. This is one measured workload, not a worst-case bound or a free-hosting speed guarantee.
+
+Harsher shapes inside the same limits, measured on the same machine (analysis plus JSON encoding, uncompressed response):
+
+| Shape | Input | Time | Response | Peak memory |
+|---|---:|---:|---:|---:|
+| 100,000 × 10, every row flagged | 3.1 MB | 8.4 s | 24.5 MB | 203 MB |
+| 100,000 × 2, long distinct names | 4.7 MB | 7.3 s | 6.1 MB | 152 MB |
+| 5,000 × 200, mostly empty | 1.0 MB | 2.8 s | 41.7 MB | 207 MB |
+
+The API's Docker image was also run locally with 512 MB of memory and 0.1 CPU, to approximate a free instance (not a measurement on Render itself):
+
+| Case | Time |
+|---|---:|
+| Start until `/health` answers | 41 s |
+| Sample file | under 1 s |
+| 20,000 rows × 8 (2.4 MB) | 23 s |
+| 40,000 rows × 8 (4.8 MB) | 41 s |
+| 5,000 × 200, mostly empty | 42 s |
+| 100,000 × 10, every row flagged | 102 s |
+
+Nothing ran out of memory (peak 397 MB). The last case is close to the browser's 120-second limit, and during it one health check took 21 seconds, which a host could treat as an unresponsive service. Lowering the cell limit would be the first remedy.
+
+See NOTE.md for limitations and AI disclosure.
