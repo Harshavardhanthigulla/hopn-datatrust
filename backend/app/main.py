@@ -43,9 +43,12 @@ async def quality_error(_: Request, exc: QualityError) -> JSONResponse:
     return JSONResponse({"detail": exc.message}, status_code=exc.status, headers=NO_STORE)
 
 
-@app.get("/health")
+@app.api_route("/health", methods=["GET", "HEAD"])
 def health(response: Response) -> dict[str, str]:
-    """Avoid caching so callers check the running process, not an old response."""
+    """Avoid caching so callers check the running process, not an old response.
+
+    HEAD is accepted because many uptime monitors use it by default.
+    """
     response.headers["Cache-Control"] = "no-store"
     return {"status": "ok"}
 
