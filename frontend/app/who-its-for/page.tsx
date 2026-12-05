@@ -1,0 +1,10 @@
+import { ContactCta, PageIntro } from "../../components/page-parts";
+import { pageMetadata } from "../../lib/site";
+export const metadata = pageMetadata("Who it is for", "Data-quality support for banks, regulators, hospitals, energy, manufacturing and regulated product data.", "/who-its-for/");
+const sectors = [
+  ["Banks & regulators", "Make reporting easier to trust.", "Reconcile inconsistent records, identify missing reporting fields and make validation failures traceable to their source.", "Example focus: reporting completeness and duplicate entities."],
+  ["Hospitals", "Reduce friction in operational data.", "Identify inconsistent administrative records and broken handoffs that create avoidable rework. Agree rules with the teams who understand the process.", "Example focus: scheduling and administrative data quality. The public demo is not for patient data."],
+  ["Energy & manufacturing", "Keep systems speaking the same language.", "Check asset, supplier and operational records for missing attributes, inconsistent formats and repeated entities across process boundaries.", "Example focus: asset registers and supplier master data."],
+  ["Regulated product data", "Make product records ready for scrutiny.", "Find gaps in product attributes, check consistency across sources and clarify ownership of the information needed downstream.", "Example focus: battery passport data completeness and traceability."],
+];
+export default function Page() { return <main id="main" className="container"><PageIntro eyebrow="Who it is for" title="When unreliable data becomes a business problem."><p>Different sectors. A shared need for complete, consistent and explainable information.</p></PageIntro><div className="sector-grid">{sectors.map(([title, lead, body, example]) => <article key={title}><p className="eyebrow">{title}</p><h2>{lead}</h2><p>{body}</p><p className="example-note">{example}</p></article>)}</div><p className="small">Illustrative use cases, not customer claims or a certification of regulatory compliance.</p><ContactCta /></main>; }
