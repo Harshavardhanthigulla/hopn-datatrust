@@ -16,7 +16,7 @@ CLEAN = b"""customer_id,full_name,email,signup_date,country,amount
 
 
 def route_of(result: dict, row: int) -> str:
-    return result["routing"]["rows"][row - 1]["route"]
+    return next((r["route"] for r in result["routing"]["rows"] if r["row"] == row), result["routing"]["default_route"])
 
 
 def test_clean_file_scores_100():
@@ -49,7 +49,7 @@ def test_invalid_formats_and_ambiguous_dates():
         b"00108,Lea Keller,lea@example.com,25/04/2026,Germany,11\n"
     )
     result = analyse(data)
-    codes = {r["code"] for r in result["routing"]["rows"][5]["reasons"]}
+    codes = {r["code"] for row in result["routing"]["rows"] if row["row"] == 6 for r in row["reasons"]}
     assert {"INVALID_EMAIL", "INVALID_DATE", "INVALID_NUMBER"} <= codes
     assert route_of(result, 6) == "Quarantine"
     assert route_of(result, 7) == "Pass with flag"  # ambiguous, left unconverted
@@ -85,4 +85,4 @@ def test_regressions_from_review():
 def test_leading_zeros_are_preserved():
     result = analyse(CLEAN)
     assert "00101" in result["cleaned"]["csv"]
-    assert result["routing"]["rows"][0]["route"] == "Pass"
+    assert route_of(result, 1) == "Pass"

@@ -17,6 +17,12 @@ from difflib import SequenceMatcher
 import pandas as pd
 
 MAX_BYTES = 5 * 1024 * 1024
+MAX_ROWS = 100_000
+MAX_COLUMNS = 200
+MAX_CELLS = 1_000_000
+RULES_VERSION = "1.1"
+# Do not accidentally reject a valid file because csv's default field cap is smaller.
+csv.field_size_limit(MAX_BYTES)
 
 # Treated as "no value". Kept short on purpose: words like "none" can be real data.
 MISSING_TOKENS = {"", "null", "n/a"}
@@ -26,7 +32,7 @@ SUPPORTED_DATE_FORMATS = (
     "YYYY-MM-DD (ISO 8601)",
     "DD.MM.YYYY",
     "DD Mon YYYY, e.g. 05 Dec 2026",
-    "DD/MM/YYYY or MM/DD/YYYY, only when one part is above 12 (otherwise ambiguous)",
+    "DD/MM/YYYY or MM/DD/YYYY, only with one distinct valid calendar reading",
 )
 
 # (code, check name, unit, maximum points, rate at which the maximum is reached).
@@ -41,6 +47,9 @@ SCORING = (
 )
 
 ROUTES = ("Pass", "Pass with flag", "Quarantine", "Reject")  # least to most severe
+EXPORT_COLUMNS = ["_row", "_route"]  # added to the cleaned download
+EXPORT_ROUTES = ROUTES[:2]  # the only routes a cleaned download contains
+RESERVED = "The column names {} are reserved for the results. Please rename them."
 
 ISSUES = {
     "EMPTY_ROW": ("Reject", "The row has no values at all."),
@@ -48,7 +57,7 @@ ISSUES = {
     "INVALID_EMAIL": ("Quarantine", "The value is not a valid email address."),
     "INVALID_DATE": ("Quarantine", "The value is not a real date in a supported format."),
     "INVALID_NUMBER": ("Quarantine", "The value is not a number."),
-    "FUZZY_DUPLICATE": ("Quarantine", "The row looks like a near-duplicate of an earlier row."),
+    "FUZZY_DUPLICATE": ("Pass with flag", "Similar text suggests a possible duplicate; human review is needed."),
     "MISSING_VALUE": ("Pass with flag", "A value is missing."),
     "INCONSISTENT_FORMAT": ("Pass with flag", "The value is spelled differently from the rest of the column."),
     "AMBIGUOUS_DATE": ("Pass with flag", "The date could be read as DD/MM or MM/DD, so it was not converted."),
@@ -168,8 +177,12 @@ def normalise_text(value: str) -> str:
     return " ".join(re.sub(r"[^\w\s]", "", value.casefold()).split())
 
 
-def read_csv(raw: bytes) -> tuple[pd.DataFrame, str]:
+def read_csv(raw: bytes) -> tuple[pd.DataFrame, str, list[str]]:
     """Turn bytes into a DataFrame of strings, or raise an error the visitor can act on.
+
+    Returns the data, the delimiter and any columns that were ignored. Our own cleaned
+    download starts with `_row` and `_route`; those are dropped so it can be checked
+    again. The names stay reserved everywhere else, so results never overwrite real data.
 
     Everything is read as text so that identifiers like 00123 keep their leading zeros.
     Rows are parsed with the csv module and checked against the header width first:
@@ -191,29 +204,49 @@ def read_csv(raw: bytes) -> tuple[pd.DataFrame, str]:
         delimiter = csv.Sniffer().sniff("\n".join(text.splitlines()[:20]), delimiters=",;\t|").delimiter
     except csv.Error:
         delimiter = ","
-    reader = csv.reader(io.StringIO(text, newline=""), delimiter=delimiter)
+    reader = csv.reader(io.StringIO(text, newline=""), delimiter=delimiter, strict=True)
     try:
-        records = [(reader.line_num, row) for row in reader if row]
+        header = next((row for row in reader if row), None)
     except csv.Error as exc:
-        raise QualityError(f"The file could not be read as CSV (line {reader.line_num}): {exc}")
-    header = [h.strip() for h in records[0][1]]
+        raise QualityError(f"Invalid CSV header: {exc}")
+    if header is None:
+        raise QualityError("The file has no header row.")
+    header = [h.strip() for h in header]
+    width = len(header)
+    ignored = header[:2] if width > 2 and header[:2] == EXPORT_COLUMNS else []
+    header = header[len(ignored):]
+    if len(header) > MAX_COLUMNS:
+        raise QualityError(f"The file exceeds the {MAX_COLUMNS:,}-column limit.", 413)
     if any(not h for h in header):
         raise QualityError("Every column needs a name in the header row.")
     if len(set(header)) != len(header):
         dupes = sorted({h for h in header if header.count(h) > 1})
         raise QualityError(f"Column names must be unique; repeated: {', '.join(dupes)}.")
-    if reserved := sorted(set(header) & {"_row", "_route"}):
-        raise QualityError(f"The column names {', '.join(reserved)} are reserved for the results. Please rename them.")
-    rows = records[1:]
+    if reserved := sorted(set(header) & set(EXPORT_COLUMNS)):
+        raise QualityError(RESERVED.format(", ".join(reserved)))
+    rows = []
+    try:
+        for row in reader:
+            if not row:
+                continue
+            if len(row) != width:
+                raise QualityError(f"Line {reader.line_num} has {len(row)} values but the header has {width}. "
+                                   "Fix the row widths and upload again.")
+            if ignored:
+                # Only values we could have written ourselves; anything else is the visitor's data.
+                if not (row[0].strip().isdigit() and row[1].strip() in EXPORT_ROUTES):
+                    raise QualityError(RESERVED.format(", ".join(ignored)))
+                row = row[len(ignored):]
+            if len(rows) >= MAX_ROWS:
+                raise QualityError(f"The file exceeds the {MAX_ROWS:,}-row limit.", 413)
+            if (len(rows) + 1) * len(header) > MAX_CELLS:
+                raise QualityError(f"The file exceeds the {MAX_CELLS:,}-cell limit (data rows times columns).", 413)
+            rows.append(row)
+    except csv.Error as exc:
+        raise QualityError(f"The file could not be read as CSV (line {reader.line_num}): {exc}")
     if not rows:
         raise QualityError("The file has a header row but no data rows.")
-    bad = [(line, len(row)) for line, row in rows if len(row) != len(header)]
-    if bad:
-        line, width = bad[0]
-        more = f" ({len(bad)} rows in total)" if len(bad) > 1 else ""
-        raise QualityError(f"Line {line} has {width} values but the header has {len(header)}{more}. "
-                           "Fix the row widths and upload again.")
-    return pd.DataFrame([row for _, row in rows], columns=header), delimiter
+    return pd.DataFrame(rows, columns=header), delimiter, ignored
 
 
 def find_fuzzy_column(columns: list[str], types: dict[str, str], data: dict[str, list[str]]) -> tuple[str | None, str]:
@@ -300,14 +333,26 @@ def deduction(code: str, check: str, unit: str, max_points: float, full_at: floa
 
 def analyse(raw: bytes) -> dict:
     """Run every check and return the scorecard, row routing and cleaned CSV in one result."""
-    df, delimiter = read_csv(raw)
+    df, delimiter, ignored_columns = read_csv(raw)
     columns = [str(c) for c in df.columns]
     data = {c: df[col].astype(str).tolist() for c, col in zip(columns, df.columns)}
     n = len(df)
     reasons: list[list[dict]] = [[] for _ in range(n)]
 
-    def add(i: int, code: str, column: str | None, detail: str) -> None:
-        reasons[i].append({"code": code, "column": column, "detail": detail})
+    samples: dict[tuple, dict[int, str]] = defaultdict(dict)
+    shared_reasons: dict[tuple, dict] = {}
+
+    def add(i: int, code: str, column: str | None, detail: str, matches_row: int | None = None) -> None:
+        """Share repeated reason objects and keep descriptive text only for issue examples."""
+        key = (code, column, matches_row)
+        if key not in shared_reasons:
+            shared_reasons[key] = {"code": code, "column": column}
+            if matches_row is not None:
+                shared_reasons[key]["matches_row"] = matches_row
+        reasons[i].append(shared_reasons[key])
+        examples = samples[(code, column)]
+        if len(examples) < 3:
+            examples[i] = detail
 
     # Completeness and fully empty rows.
     missing = {c: [is_missing(v) for v in data[c]] for c in columns}
@@ -328,7 +373,7 @@ def analyse(raw: bytes) -> dict:
             continue
         if row in seen:
             duplicate_rows.add(i)
-            add(i, "EXACT_DUPLICATE", None, f"same as row {seen[row] + 1}")
+            add(i, "EXACT_DUPLICATE", None, f"same as row {seen[row] + 1}", seen[row] + 1)
         else:
             seen[row] = i
 
@@ -363,7 +408,7 @@ def analyse(raw: bytes) -> dict:
         pairs, fuzzy_rows_assessed = fuzzy_pairs(data[fuzzy_col], empty_rows | duplicate_rows)
         for p in pairs:
             add(p["row"] - 1, "FUZZY_DUPLICATE", fuzzy_col,
-                f"'{p['value']}' is {p['similarity']:.0%} similar to row {p['matches_row']} ('{p['matches_value']}')")
+                f"'{p['value']}' is {p['similarity']:.0%} similar to row {p['matches_row']} ('{p['matches_value']}')", p["matches_row"])
 
     # Consistency: surrounding whitespace and case variants in categorical text columns.
     canonical: dict[str, dict[str, str]] = {}
@@ -403,7 +448,7 @@ def analyse(raw: bytes) -> dict:
 
     # Routing: the most severe issue on a row decides its route.
     routes = [max((ISSUES[r["code"]][0] for r in rs), key=ROUTES.index, default="Pass") for rs in reasons]
-    rows = [{"row": i + 1, "route": routes[i], "reasons": reasons[i]} for i in range(n)]
+    rows = [{"row": i + 1, "route": routes[i], "reasons": reasons[i]} for i in range(n) if reasons[i]]
 
     # Top issues: ranked by route severity x rows affected, with up to 3 example rows.
     grouped: dict[tuple, list[int]] = defaultdict(list)
@@ -417,15 +462,18 @@ def analyse(raw: bytes) -> dict:
             "code": code, "column": column, "route": route, "explanation": ISSUES[code][1],
             "rows_affected": len(idx), "rank_score": ROUTES.index(route) * len(idx),
             "examples": [{"row": i + 1,
-                          "detail": next(r["detail"] for r in reasons[i] if (r["code"], r["column"]) == (code, column)),
+                          "detail": samples[(code, column)][i],
                           "values": {c: data[c][i] for c in columns}} for i in idx[:3]],
         })
     top_issues.sort(key=lambda t: (-t["rank_score"], -t["rows_affected"], t["code"]))
 
-    cleaned_csv, kept = build_cleaned(columns, data, types, canonical, routes)
+    cleaned_csv, kept = build_cleaned(columns, data, types, canonical, routes, delimiter)
 
     return {
-        "file": {"rows": n, "columns": len(columns), "delimiter": delimiter},
+        "rules_version": RULES_VERSION,
+        "limits": {"bytes": MAX_BYTES, "rows": MAX_ROWS, "columns": MAX_COLUMNS, "cells": MAX_CELLS},
+        "reason_codes": {code: explanation for code, (_, explanation) in ISSUES.items()},
+        "file": {"rows": n, "columns": len(columns), "delimiter": delimiter, "ignored_columns": ignored_columns},
         "score": score,
         "deductions": deductions,
         "columns": [{"name": c, "type": types[c], "type_reason": type_reasons[c],
@@ -435,19 +483,19 @@ def analyse(raw: bytes) -> dict:
         "fuzzy": {"column": fuzzy_col, "column_reason": fuzzy_reason, "threshold": 0.9,
                   "rows_assessed": fuzzy_rows_assessed, "pairs": pairs[:50], "pair_count": len(pairs)},
         "top_issues": top_issues[:10],
-        "routing": {"summary": {r: routes.count(r) for r in ROUTES}, "rows": rows},
+        "routing": {"default_route": "Pass", "summary": {r: routes.count(r) for r in ROUTES}, "rows": rows},
         "cleaned": {"rows_kept": kept, "rows_excluded": n - kept, "csv": cleaned_csv},
         "supported_date_formats": list(SUPPORTED_DATE_FORMATS),
     }
 
 
 def build_cleaned(columns: list[str], data: dict[str, list[str]], types: dict[str, str],
-                  canonical: dict[str, dict[str, str]], routes: list[str]) -> tuple[str, int]:
+                  canonical: dict[str, dict[str, str]], routes: list[str], delimiter: str) -> tuple[str, int]:
     """Keep Pass and Pass-with-flag rows and apply only safe fixes.
 
     We trim spaces, turn placeholders into empty cells, convert unambiguous dates to
-    ISO and use the usual spelling in categorical columns. Names, identifiers and
-    uncertain values (such as ambiguous dates) are left exactly as they were.
+    ISO and use the usual spelling in categorical columns. Preserve the separator,
+    include a UTF-8 BOM, and escape formula-like text for spreadsheet applications.
     """
     keep = [i for i, r in enumerate(routes) if r in ("Pass", "Pass with flag")]
     out = {"_row": [i + 1 for i in keep], "_route": [routes[i] for i in keep]}
@@ -460,6 +508,15 @@ def build_cleaned(columns: list[str], data: dict[str, list[str]], types: dict[st
                 v = iso if status == "valid" else v
             elif v and c in canonical:
                 v = canonical[c].get(v.casefold(), v)
-            cleaned.append(v)
+            cleaned.append(spreadsheet_safe(v))
         out[c] = cleaned
-    return pd.DataFrame(out).to_csv(index=False), len(keep)
+    return "\ufeff" + pd.DataFrame(out).to_csv(index=False, sep=delimiter,
+                                               header=[spreadsheet_safe(c) for c in out]), len(keep)
+
+
+def spreadsheet_safe(value: str) -> str:
+    """Escape formula-like text without changing ordinary signed numeric literals."""
+    candidate = value.lstrip()
+    if candidate.startswith(("=", "+", "-", "@")) and not NUMBER_RE.fullmatch(candidate):
+        return "'" + value
+    return value
