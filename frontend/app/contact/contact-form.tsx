@@ -38,6 +38,6 @@ export default function ContactForm() {
     <div className="honeypot" aria-hidden="true"><label htmlFor="contact-gotcha">Leave this empty</label><input id="contact-gotcha" name="_gotcha" tabIndex={-1} autoComplete="off" /></div>
     <button className="button" type="submit" disabled={busy}>{busy ? "Sending…" : "Send enquiry"}</button>
     <p className="small">By sending, you ask us to respond to your enquiry using the details above.</p>
-    {error && <p className="error-message" role="alert">{error}</p>}<div role="status" aria-live="polite">{success && <p className="success-message">Thank you. Your enquiry has been sent.</p>}</div>
+    {error && <p className="error-message" role="alert">{error}</p>}<div role="status" aria-live="polite">{success && <p className="success-message">Thank you. Your enquiry has been sent. We’ll reply to the email address you entered; no automatic confirmation email is sent.</p>}</div>
   </form>;
 }
