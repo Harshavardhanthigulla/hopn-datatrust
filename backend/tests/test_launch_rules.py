@@ -152,6 +152,12 @@ def test_stalled_upload_times_out_and_frees_the_slot(monkeypatch):
     main.analysis_lock.release()
 
 
+def test_health_accepts_get_and_head():
+    with TestClient(main.app) as client:
+        assert client.get("/health").json() == {"status": "ok"}
+        assert client.head("/health").status_code == 200
+
+
 def test_parse_error_releases_analysis_slot():
     with TestClient(main.app) as client:
         assert client.post("/api/check", content=b"a,b\n1,2,3\n").status_code == 400

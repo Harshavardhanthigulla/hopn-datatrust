@@ -4,7 +4,11 @@ A Next.js + TypeScript website with a FastAPI + Pandas CSV quality demo. The sit
 
 Repository: https://github.com/Harshavardhanthigulla/hopn-datatrust
 
-**Status:** implemented and verified locally; Formspree accepted a synthetic test enquiry. Render deployment, live website/API URLs and the final recording are pending. The working branch is `dev`.
+- **Live website:** https://hopn-datatrust.onrender.com
+- **Live demo:** https://hopn-datatrust.onrender.com/demo/
+- **API health:** https://hopn-datatrust-api.onrender.com/health
+
+Both services run on Render's free hosting and deploy from `main`. Development happens on `dev`. The first request after a quiet period can wait about a minute while the API wakes.
 
 ## Run locally
 
@@ -77,7 +81,7 @@ Create a form at Formspree and put its ID in `NEXT_PUBLIC_FORMSPREE_ID` (`fronte
 
 ### Render setup
 
-Use this repository, branch `dev`, for both services. No database or paid service is needed.
+Use this repository, branch `main`, for both services; the API runs in Frankfurt. Changes are made on `dev` and released by merging into `main`. No database or paid service is needed.
 
 | Setting | API | Website |
 |---|---|---|
@@ -93,7 +97,9 @@ Use this repository, branch `dev`, for both services. No database or paid servic
 2. Create the Static Site. Set `NODE_VERSION`, the API URL, the assigned website URL and the Formspree ID before its final build.
 3. Set the API's `ALLOWED_ORIGINS` to the exact assigned website origin. Add localhost only if you still need local testing against the live API.
 4. Rebuild the website after final URLs are set. No blanket SPA rewrite is required: Next exports a directory for each route.
-5. Test the public site in a logged-out browser, including real contact delivery. Add the verified website/API links here before submission.
+5. Test the public site in a logged-out browser, including real contact delivery.
+
+To watch the services in the Render dashboard: the API's **Logs** tab shows requests and errors, **Events** shows deploys and restarts, and each deploy keeps its build log under **Deploys**. An external monitor on `/health` (GET or HEAD) reports downtime and keeps the free API awake.
 
 Render API cold starts can delay the first request. The site checks readiness for up to 90 seconds before sending an upload, then allows up to 120 seconds for processing. Other pages warm the API quietly. This is not an uptime guarantee. Keep services active for seven days after submission, check daily, and record any interruption.
 
@@ -214,5 +220,7 @@ The API's Docker image was also run locally with 512 MB of memory and 0.1 CPU, t
 | 100,000 × 10, every row flagged | 102 s |
 
 Nothing ran out of memory (peak 397 MB). The last case is close to the browser's 120-second limit, and during it one health check took 21 seconds, which a host could treat as an unresponsive service. Lowering the cell limit would be the first remedy.
+
+Measured on the live Render API on 5 December 2026, including upload and download: 20,000 rows × 8 took 12 s and 40,000 rows × 8 (4.8 MB) took 23 s. Lighthouse on the live site scored 100 for accessibility, best practices and SEO on all seven pages, and 94–99 for performance. These are single runs.
 
 See NOTE.md for limitations and AI disclosure.

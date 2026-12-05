@@ -17,4 +17,4 @@ A seven-page Next.js and TypeScript website for HOPn DataTrust, with a FastAPI a
 
 I used Claude Code and Codex for planning, code, tests, documentation and browser checks. Their output was checked with automated tests and browser runs, which do not replace a production review or my own understanding of the implementation.
 
-Live links and recording: to be added after deployment.
+Live site: https://hopn-datatrust.onrender.com · Repository: https://github.com/Harshavardhanthigulla/hopn-datatrust
