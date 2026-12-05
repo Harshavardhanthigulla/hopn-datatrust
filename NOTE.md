@@ -8,10 +8,12 @@ A seven-page Next.js and TypeScript website for HOPn DataTrust, with a FastAPI a
 
 ## What I'd improve
 
-- **Checks:** user-defined schemas and required fields, decimal commas, date-time values and broader consistency checks.
-- **Duplicates:** name matching compares only five sorted neighbours, so it can miss early typos. I would use blocking with RapidFuzz or Splink, tuned on labelled examples.
-- **Contact:** send visitors a confirmation email (the free Formspree plan sends none) and make the company's receiving address configurable; today it is set in the Formspree dashboard.
-- **Operations:** monitoring, load testing and background processing for large files.
+- **Business rules:** let users choose required fields, column types and missing-value markers. This would catch mostly empty records without guessing which fields matter, or treating a legitimate code such as `NA` as missing.
+- **Duplicates:** replace the five-neighbour search with broader candidate matching, tested on labelled examples. Use supporting fields such as email to assess similar names; a shared name alone should remain a warning. Keep exact and suspected matches separate within the duplicate category.
+- **Formats and consistency:** support explicitly selected decimal-comma and date-time formats, flag mixed date formats, and improve category checks beyond the current 50-value limit. Keep ambiguous values unchanged and distinguish formatting variants from exact duplicates.
+- **Scoring:** calibrate weights and routing against realistic synthetic cases and business expectations. Explain overlapping deductions clearly: one row can have several problems, so the score is not a percentage of correct rows. Add timeliness checks only when a freshness rule is supplied.
+- **Performance and reliability:** reduce slow processing and large reports, test concurrent uploads, and keep health checks responsive during analysis. For larger workloads, consider isolated workers with strict memory limits and no retained uploads. Monitor availability and review limits using live measurements.
+- **Contact and usability:** add visitor confirmation emails, clearer guidance for resolving flagged rows, and further keyboard, screen-reader and mobile testing with users.
 
 ## Where I used AI
 
