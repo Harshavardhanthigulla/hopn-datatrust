@@ -8,6 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import main, quality
+from app.auth import ACCOUNTS
 
 
 def test_fuzzy_is_advisory_and_severity_wins():
@@ -109,19 +110,19 @@ def test_export_columns_do_not_count_towards_limits(monkeypatch):
     assert quality.read_csv(b"_row,_route,a,b\n1,Pass,x,y\n")[0].shape == (1, 2)
 
 
-def test_busy_requests_and_cors(monkeypatch):
+def test_busy_requests_and_cors(monkeypatch, analyst):
     entered, release = Event(), Event()
     original = main.analyse
-    def slow(raw):
+    def slow(*args):
         entered.set()
         assert release.wait(10)
-        return original(raw)
+        return original(*args)
     monkeypatch.setattr(main, "analyse", slow)
     with TestClient(main.app) as client, ThreadPoolExecutor() as pool:
-        first = pool.submit(client.post, "/api/check", content=b"a\n1\n")
+        first = pool.submit(client.post, "/api/check", content=b"a\n1\n", headers=analyst)
         try:
             assert entered.wait(5)
-            busy = client.post("/api/check", content=b"a\n2\n", headers={"Origin": "http://localhost:3000"})
+            busy = client.post("/api/check", content=b"a\n2\n", headers={**analyst, "Origin": "http://localhost:3000"})
             assert busy.status_code == 503
             assert busy.headers["retry-after"] == "3"
             assert busy.headers["access-control-allow-origin"] == "http://localhost:3000"
@@ -129,9 +130,9 @@ def test_busy_requests_and_cors(monkeypatch):
         finally:
             release.set()
         assert first.result().status_code == 200
-        assert client.post("/api/check", content=b"a\n2\n").status_code == 200
+        assert client.post("/api/check", content=b"a\n2\n", headers=analyst).status_code == 200
         for origin, expected in [("http://localhost:3000", 200), ("https://unknown.example", 400)]:
-            response = client.options("/api/check", headers={"Origin": origin, "Access-Control-Request-Method": "POST", "Access-Control-Request-Headers": "content-type"})
+            response = client.options("/api/check", headers={"Origin": origin, "Access-Control-Request-Method": "POST", "Access-Control-Request-Headers": "content-type, authorization"})
             assert response.status_code == expected
 
 
@@ -146,7 +147,7 @@ def test_stalled_upload_times_out_and_frees_the_slot(monkeypatch):
             await asyncio.sleep(5)
 
     with pytest.raises(quality.QualityError, match="took too long") as error:
-        asyncio.run(main.check(Stalled()))
+        asyncio.run(main.check(Stalled(), account=ACCOUNTS["analyst"]))
     assert error.value.status == 408
     assert main.analysis_lock.acquire(blocking=False)
     main.analysis_lock.release()
@@ -158,7 +159,7 @@ def test_health_accepts_get_and_head():
         assert client.head("/health").status_code == 200
 
 
-def test_parse_error_releases_analysis_slot():
+def test_parse_error_releases_analysis_slot(analyst):
     with TestClient(main.app) as client:
-        assert client.post("/api/check", content=b"a,b\n1,2,3\n").status_code == 400
-        assert client.post("/api/check", content=b"a\n1\n").status_code == 200
+        assert client.post("/api/check", content=b"a,b\n1,2,3\n", headers=analyst).status_code == 400
+        assert client.post("/api/check", content=b"a\n1\n", headers=analyst).status_code == 200
