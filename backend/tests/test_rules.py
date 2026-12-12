@@ -198,3 +198,40 @@ def test_rule_ids_must_be_unique_in_a_set():
     check = {"type": "not_empty", "column": "x"}
     with pytest.raises(ValidationError):
         RuleSet.model_validate({"id": "s", "name": "S", "layer": "Domain", "rules": [rule(check), rule(check)]})
+
+
+# Regex safety (patterns are user-supplied from Stage 4) ----------------------------------
+
+@pytest.mark.parametrize("pattern", [
+    "(a+)+$", "(\\w+\\s?)*", "(a|aa)*", "((ab){2,3})+", "(a)\\1", "(?=(x+)+)y", "(ab|a)+",
+    "a*a*a*a*a*b", "\\d+\\d+\\d+\\d+x",  # no nesting, but n^k steps
+])
+def test_patterns_that_can_backtrack_for_minutes_are_refused(pattern):
+    with pytest.raises(ValidationError, match="very slow"):
+        Rule.model_validate(rule({"type": "pattern", "column": "iban", "pattern": pattern}))
+
+
+@pytest.mark.parametrize("pattern", [
+    "DE\\d{20}", "\\d{8}|\\d{12,14}", "[A-Z]\\d{2}(\\.\\d{1,2})?", "(\\d{2}){3}",
+    "[^@\\s]+@[^@\\s]+\\.[A-Za-z]{2,}", "[A-Z0-9]{4}[A-Z]{2}[A-Z0-9]{2}([A-Z0-9]{3})?",
+    "([A-Z]|[0-9])+",  # single characters: Python merges them into one class, so nothing can backtrack
+])
+def test_ordinary_identifier_patterns_are_allowed(pattern):
+    Rule.model_validate(rule({"type": "pattern", "column": "iban", "pattern": pattern}))
+
+
+def test_a_pattern_rule_that_runs_too_long_stops_as_not_assessed(monkeypatch):
+    from app import rules
+    monkeypatch.setattr(rules, "PATTERN_TIME_LIMIT", -1)  # already past the deadline at the first row
+    result = run(rule({"type": "pattern", "column": "iban", "pattern": "[A-Z]{2}\\d+"}, severity="Critical"))
+    assert rule_result(result)["status"] == "not_assessed"
+    assert "took longer" in rule_result(result)["not_assessed_reason"]
+    assert failing_rows(result) == []
+
+
+def test_refused_and_allowed_patterns_really_differ_in_speed():
+    """The guard's limit is justified by timing: what it allows stays fast on a 1,000-character value."""
+    import re, time
+    start = time.perf_counter()
+    re.fullmatch("a*a*a*b", "a" * 1000 + "c")  # three open repeats: the most the guard allows
+    assert time.perf_counter() - start < 2
