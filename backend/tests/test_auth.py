@@ -265,3 +265,22 @@ def test_normal_logins_and_large_uploads_are_unaffected(analyst):
 def test_health_runs_on_the_event_loop():
     import inspect
     assert inspect.iscoroutinefunction(main.health), "a sync health check would wait for busy worker threads"
+
+
+def test_every_route_in_the_api_schema_needs_a_sign_in():
+    """A route added later without a guard fails here, whatever its path: only /health and /api/login are public."""
+    from fastapi.testclient import TestClient
+    from app.main import app
+
+    public = {("get", "/health"), ("post", "/api/login")}
+    client = TestClient(app)
+    checked = 0
+    for path, operations in app.openapi()["paths"].items():
+        for method in operations:
+            if (method, path) in public:
+                continue
+            url = (path.replace("{set_id}", "supplier").replace("{rule_id}", "x")
+                   .replace("{pack_id}", "supplier").replace("{run_id}", "1"))
+            assert client.request(method, url).status_code == 401, (method, path)
+            checked += 1
+    assert checked >= 16

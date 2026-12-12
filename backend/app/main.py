@@ -1,7 +1,8 @@
-"""Small stateless API: uploads are read into memory, analysed and discarded.
+"""HOPn DataTrust API: uploads are read into memory, analysed and discarded.
 
 Every endpoint except /health needs a signed-in demo account, and each one checks the
-permission of that account's role on the server (see auth.py).
+permission of that account's role on the server (see auth.py). Rule sets and the results
+of checks (without the uploaded file) are stored in the database (see db.py, rule_api.py).
 """
 
 import asyncio
@@ -17,10 +18,13 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
+from . import db
 from .auth import Account, authenticate, current_account, issue_token, require
 from .domain_packs import PACK_IDS, load_packs, sample_path
 from .quality import MAX_BYTES, QualityError, analyse
+from .rule_api import router as rule_router
 from .rules import RuleSet
 from .views import filter_for_focus
 
@@ -31,7 +35,9 @@ TOO_SLOW = "The upload took too long. Please check your connection and try again
 UPLOAD_TIMEOUT_SECONDS = 60
 MAX_RULE_SETS = 5
 MAX_JSON_BYTES = 64 * 1024  # login and other small JSON requests; uploads have their own 5 MB stream limit
+MAX_RULE_SET_BODY_BYTES = 1024 * 1024  # rule set writes and imports (pretty-printed JSON); stored sets max 512 KB
 STREAMED_PATHS = {"/api/check"}  # these enforce their own limit while reading
+DATABASE_DOWN = "The database is not available right now. Please try again in a moment."
 
 log = logging.getLogger("hopn")
 analysis_lock = Lock()
@@ -44,14 +50,21 @@ class BodyLimit:
     bodies sent without one (chunked) are counted as they arrive.
     """
 
-    def __init__(self, app, limit: int = MAX_JSON_BYTES, exempt: set[str] = STREAMED_PATHS):
+    def __init__(self, app, limit: int = MAX_JSON_BYTES, exempt: set[str] = STREAMED_PATHS,
+                 larger: dict[str, int] | None = None):
         self.app, self.limit, self.exempt = app, limit, exempt
+        self.larger = {"/api/rule-sets": MAX_RULE_SET_BODY_BYTES} if larger is None else larger
+
+    def limit_for(self, path: str) -> int:
+        """Rule sets can hold long lists of allowed values, so their writes get a larger (still bounded) limit."""
+        return next((size for prefix, size in self.larger.items() if path.startswith(prefix)), self.limit)
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http" or scope["path"] in self.exempt:
             return await self.app(scope, receive, send)
+        limit = self.limit_for(scope["path"])
         length = dict(scope["headers"]).get(b"content-length", b"")
-        if length.isdigit() and int(length) > self.limit:
+        if length.isdigit() and int(length) > limit:
             return await self.refuse(send)
         received, too_large, refused = 0, False, False
 
@@ -63,7 +76,7 @@ class BodyLimit:
             message = await receive()
             if message["type"] == "http.request":
                 received += len(message.get("body", b""))
-                if received > self.limit:
+                if received > limit:
                     too_large = True
                     return {"type": "http.disconnect"}
             return message
@@ -94,7 +107,7 @@ class BodyLimit:
         await send({"type": "http.response.body", "body": body})
 
 
-app = FastAPI(title="HOPn DataTrust API", version="0.4.0")
+app = FastAPI(title="HOPn DataTrust API", version="0.5.0")
 # Innermost, so CORS headers are still added to a 413 and the browser can show the message.
 app.add_middleware(BodyLimit)
 origins = [origin.strip().rstrip("/") for origin in os.getenv(
@@ -110,12 +123,28 @@ app.add_middleware(
 app.add_middleware(GZipMiddleware, minimum_size=1000)
 
 load_packs()  # validate the built-in packs at startup, so a broken pack stops the deploy, not a check
+db.init()     # create tables, seed the packs and the Organisation set, drop runs older than 7 days
+app.include_router(rule_router)
 
 
 @app.exception_handler(QualityError)
 async def quality_error(_: Request, exc: QualityError) -> JSONResponse:
     """Return the visitor-facing message as JSON so the page can show it as-is."""
     return JSONResponse({"detail": exc.message}, status_code=exc.status, headers=NO_STORE)
+
+
+@app.exception_handler(db.StoreError)
+async def store_error(_: Request, exc: db.StoreError) -> JSONResponse:
+    return JSONResponse({"detail": exc.message}, status_code=exc.status, headers=NO_STORE)
+
+
+@app.exception_handler(SQLAlchemyError)
+async def database_error(_: Request, exc: SQLAlchemyError) -> JSONResponse:
+    """Never pass the driver's message on: it can contain the database host or query values."""
+    log.error("Database error: %s", type(exc).__name__)
+    if isinstance(exc, IntegrityError):  # two writes raced for the same id
+        return JSONResponse({"detail": "That id is already in use."}, status_code=409, headers=NO_STORE)
+    return JSONResponse({"detail": DATABASE_DOWN}, status_code=503, headers={**NO_STORE, "Retry-After": "5"})
 
 
 @app.get("/health")
@@ -153,15 +182,29 @@ def me(response: Response, account: Account = Depends(current_account)) -> dict:
 
 
 def selected_rule_sets(rule_sets: str) -> list[RuleSet]:
-    """Turn ?rule_sets=supplier,finance into rule sets, refusing unknown or too many ids."""
+    """Turn ?rule_sets=supplier,organisation into stored rule sets, refusing unknown, inactive or too many."""
     ids = list(dict.fromkeys(i.strip() for i in rule_sets.split(",") if i.strip()))
     if len(ids) > MAX_RULE_SETS:
         raise QualityError(f"Choose at most {MAX_RULE_SETS} rule sets.")
-    unknown = [i for i in ids if i not in PACK_IDS]
+    if not ids:
+        return []
+    stored = {rs.id: rs for rs in db.list_rule_sets()}
+    unknown = [i for i in ids if i not in stored]
     if unknown:
-        raise QualityError(f"Unknown rule set: {', '.join(unknown)}. Available: {', '.join(PACK_IDS)}.")
-    packs = load_packs()
-    return [packs[i] for i in ids]
+        raise QualityError(f"Unknown rule set: {', '.join(unknown)}. Available: {', '.join(stored)}.")
+    inactive = [stored[i].name for i in ids if not stored[i].active]
+    if inactive:
+        raise QualityError(f"Not active: {', '.join(inactive)}. An Admin can activate it, or choose another rule set.")
+    return [stored[i] for i in ids]
+
+
+def record_run(result: dict, account: Account) -> dict:
+    """Save the run for the organisation's history; a database problem never costs the visitor their result."""
+    try:
+        return {"saved": True, **db.save_run(result, account.username)}
+    except SQLAlchemyError as exc:
+        log.error("Could not save a run: %s", type(exc).__name__)
+        return {"saved": False, "message": "This result could not be saved to the history; it is shown only now."}
 
 
 @app.post("/api/check")
@@ -177,9 +220,10 @@ async def check(
     in chunks and rejected as soon as it passes 5 MB, and reading has a time limit, because
     it happens while holding the slot. Raw bytes (not multipart) avoid temporary files on
     disk, and nothing about the content is logged or cached. The result is limited to the
-    caller's focus (General findings are always shown).
+    caller's focus (General findings are always shown). The run is saved for 7 days without
+    the cleaned file, so Viewers can open it from the history.
     """
-    chosen = selected_rule_sets(rule_sets)
+    chosen = await run_in_threadpool(selected_rule_sets, rule_sets)
     length = request.headers.get("content-length", "")
     if length.isdigit() and int(length) > MAX_BYTES:
         raise QualityError(TOO_LARGE, 413)
@@ -198,7 +242,8 @@ async def check(
             raise QualityError(TOO_SLOW, 408)
         # Keep the slot occupied through processing and response serialization.
         result = await run_in_threadpool(analyse, bytes(body), chosen)
-        return JSONResponse(filter_for_focus(result, account.focus), headers=NO_STORE)
+        run = await run_in_threadpool(record_run, result, account)
+        return JSONResponse({**filter_for_focus(result, account.focus), "run": run}, headers=NO_STORE)
     except QualityError:
         raise
     except Exception as exc:

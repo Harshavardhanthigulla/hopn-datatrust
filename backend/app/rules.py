@@ -8,6 +8,7 @@ Every check type is small and deterministic, so each failure can be explained in
 from __future__ import annotations
 
 import re
+import time
 from datetime import date
 from typing import Annotated, Literal, Union
 
@@ -20,8 +21,15 @@ Layer = Literal["Domain", "Organisation"]
 Slug = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,49}$")]
 Column = Annotated[str, Field(min_length=1, max_length=200)]
 
-MAX_PATTERN = 200  # user-supplied patterns stay short; see "still open" on regex time limits
+MAX_PATTERN = 200  # user-supplied patterns stay short
 MAX_VALUE_FOR_PATTERN = 1000  # longer values fail without running the pattern
+MAX_OPEN_REPEATS = 3  # `+`, `*` and `{n,}` allowed per pattern; each extra one multiplies the worst-case time by the value length
+PATTERN_TIME_LIMIT = 5.0  # seconds one pattern rule may spend on a file before it stops as "not assessed"
+
+try:  # the standard library's own regex parser (private module, stable in the pinned Python 3.13)
+    from re import _parser as _sre_parse
+except ImportError:  # pragma: no cover - older Pythons
+    import sre_parse as _sre_parse  # type: ignore[no-redef]
 NUMBER_RE = re.compile(r"^[+-]?(\d+|\d{1,3}(,\d{3})+)(\.\d+)?$")
 
 
@@ -79,7 +87,61 @@ class Pattern(_Check):
             re.compile(value)
         except re.error as exc:
             raise ValueError(f"pattern is not a valid regular expression: {exc}") from None
+        problem = risky_pattern(value)
+        if problem:
+            raise ValueError(f"pattern could be very slow on some values ({problem}); please simplify it")
         return value
+
+
+def risky_pattern(pattern: str) -> str | None:
+    """Refuse the regex shapes that make Python's backtracking matcher take exponential time.
+
+    Patterns come from users from Stage 4 on, and Python's `re` cannot be stopped mid-match,
+    so one bad pattern such as `(a+)+$` could block the single analysis slot for minutes.
+    Catastrophic backtracking needs a repeated group whose inside can match the same text
+    in more than one way: a variable-length repeat or an alternation inside a repeat. Those
+    are refused, as are back-references. Fixed-length repeats such as `(\\d{2}){3}` and
+    optional groups such as `(\\.\\d{1,2})?` stay allowed, which covers identifier formats.
+
+    Separately, `a*a*a*a*a*b` has no nested repeat but still takes n^5 steps, so the number of
+    open-ended repeats is capped (measured: 4 of them took 0.9 s on 300 characters, 5 took 42 s).
+    Returns a short reason, or None if the pattern is safe to run.
+    """
+    open_repeats = 0
+
+    def walk(items, in_loop: bool) -> str | None:
+        nonlocal open_repeats
+        for op, av in items:
+            name = str(op)
+            if name.startswith("GROUPREF"):
+                return "back-references are not supported"
+            if name.endswith("REPEAT"):
+                low, high, body = av
+                if high == _sre_parse.MAXREPEAT:
+                    open_repeats += 1
+                if in_loop and low != high:
+                    return "a repeat inside a repeated group"
+                found = walk(body, in_loop or high > 1)
+            elif name == "BRANCH":
+                if in_loop:
+                    return "alternatives (|) inside a repeated group"
+                found = next((r for b in av[1] if (r := walk(b, in_loop))), None)
+            elif name == "SUBPATTERN":
+                found = walk(av[-1], in_loop)
+            elif name in ("ASSERT", "ASSERT_NOT"):
+                found = walk(av[1], in_loop)
+            elif name == "ATOMIC_GROUP":
+                found = walk(av, in_loop)
+            else:
+                found = None
+            if found:
+                return found
+        return None
+
+    found = walk(_sre_parse.parse(pattern), False)
+    if found is None and open_repeats > MAX_OPEN_REPEATS:
+        return f"more than {MAX_OPEN_REPEATS} open-ended repeats (+, * or {{n,}})"
+    return found
 
 
 class Compare(_Check):
@@ -252,8 +314,13 @@ def evaluate(check: Check, data: dict[str, list[str]], is_missing, parse_date, t
     if isinstance(check, AllowedValues):
         allowed = {v.strip() if check.case_sensitive else v.strip().casefold() for v in check.values}
     pattern = re.compile(check.pattern) if isinstance(check, Pattern) else None
+    deadline = time.monotonic() + PATTERN_TIME_LIMIT
 
     for i in rows:
+        if pattern is not None and time.monotonic() > deadline:
+            # A second line of defence after risky_pattern(): stop rather than hold the slot.
+            return (f"the pattern took longer than {PATTERN_TIME_LIMIT:g} s on this file; please simplify it",
+                    None, {}, 0)
         raw = values[i]
         if is_missing(raw):
             continue
