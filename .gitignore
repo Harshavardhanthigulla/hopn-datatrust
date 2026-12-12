@@ -13,4 +13,5 @@ __pycache__/
 *.log
 .qa/
 AI_LOG.md
+plan/
 frontend/AGENTS.md
