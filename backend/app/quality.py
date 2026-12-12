@@ -96,8 +96,11 @@ MONTH_NAMES = {"january", "february", "march", "april", "may", "june", "july",
 
 NUMBER_HINTS = {"amount", "price", "total", "quantity", "qty", "cost", "balance", "revenue", "salary", "age", "score"}
 # Identifier and code columns are case-sensitive by nature, so they are never "normalised".
-ID_HINTS = {"id", "code", "sku", "ref", "reference", "key", "iban", "isbn"}
+ID_HINTS = {"id", "code", "sku", "ref", "reference", "key", "iban", "isbn",
+            "bic", "vat", "gtin", "ean", "kvnr", "icd10"}
 FUZZY_HINTS = ("name", "company", "organisation", "organization", "customer", "supplier", "vendor")
+# Columns that point to another party (as in a transaction log), where the same name repeats on purpose.
+REFERENCE_HINTS = {"counterparty", "payee", "payer", "beneficiary", "debtor", "creditor", "sender", "recipient"}
 
 
 class QualityError(ValueError):
@@ -271,8 +274,15 @@ def read_csv(raw: bytes) -> tuple[pd.DataFrame, str, list[str]]:
 
 
 def find_fuzzy_column(columns: list[str], types: dict[str, str], data: dict[str, list[str]]) -> tuple[str | None, str]:
-    """Names and companies are where near-duplicates usually hide, so prefer those columns."""
-    text_cols = [c for c in columns if types[c] == "text"]
+    """Names and companies are where near-duplicates usually hide, so prefer those columns.
+
+    Identifier columns (supplier_id, kvnr, gtin…) are never used: codes that differ by one
+    character are different records, not spelling variants. Columns that refer to another
+    party (counterparty_name, payee…) are not used either: in a transaction log the same
+    counterparty repeats on purpose, so a repeat is not a duplicate record.
+    """
+    text_cols = [c for c in columns if types[c] == "text"
+                 and not set(re.split(r"[^a-z0-9]+", c.lower())) & (ID_HINTS | REFERENCE_HINTS)]
     for c in text_cols:
         if any(h in c.lower() for h in FUZZY_HINTS):
             return c, "column name suggests a name or company"

@@ -1,0 +1,116 @@
+{
+  "id": "product",
+  "name": "Product and battery data",
+  "layer": "Domain",
+  "description": "Battery product records prepared for the EU battery passport (Regulation (EU) 2023/1542). Chemistry list, limits and price checks are illustrative.",
+  "rules": [
+    {
+      "id": "gtin-format",
+      "name": "GTIN has 8, 12, 13 or 14 digits",
+      "description": "GS1 GTIN lengths. Format check only; the check digit is not verified.",
+      "severity": "Critical",
+      "focus": "Operations",
+      "check": {
+        "type": "pattern",
+        "column": "gtin",
+        "pattern": "\\d{8}|\\d{12,14}"
+      }
+    },
+    {
+      "id": "battery-category",
+      "name": "Battery category is valid",
+      "description": "The five categories of Regulation (EU) 2023/1542: portable, LMT, EV, industrial and SLI.",
+      "severity": "Critical",
+      "focus": "Operations",
+      "check": {
+        "type": "allowed_values",
+        "column": "battery_category",
+        "values": [
+          "portable",
+          "LMT",
+          "EV",
+          "industrial",
+          "SLI"
+        ]
+      }
+    },
+    {
+      "id": "passport-id",
+      "name": "Battery passport ID for LMT, EV and industrial",
+      "description": "A digital battery passport is required for these categories from February 2027 (simplified: the 2 kWh threshold for industrial batteries is not checked).",
+      "severity": "Critical",
+      "focus": "Operations",
+      "check": {
+        "type": "conditional",
+        "if_column": "battery_category",
+        "if_values": [
+          "LMT",
+          "EV",
+          "industrial"
+        ],
+        "then": {
+          "type": "not_empty",
+          "column": "battery_passport_id"
+        }
+      }
+    },
+    {
+      "id": "chemistry",
+      "name": "Chemistry is a recognised type",
+      "description": "Illustrative list of common chemistries.",
+      "severity": "Warning",
+      "focus": "Operations",
+      "check": {
+        "type": "allowed_values",
+        "column": "chemistry",
+        "values": [
+          "Li-ion NMC",
+          "Li-ion LFP",
+          "Li-ion NCA",
+          "NiMH",
+          "Lead-acid",
+          "Alkaline",
+          "Sodium-ion"
+        ]
+      }
+    },
+    {
+      "id": "capacity-range",
+      "name": "Rated capacity is plausible",
+      "description": "Capacity must be positive; above 200 kWh usually means Wh were entered as kWh (illustrative limit).",
+      "severity": "Warning",
+      "focus": "Operations",
+      "check": {
+        "type": "number_range",
+        "column": "rated_capacity_kwh",
+        "min": 0.001,
+        "max": 200
+      }
+    },
+    {
+      "id": "unit-price",
+      "name": "Unit price is set and positive",
+      "description": "Prices outside this range usually come from a unit mix-up (illustrative limit).",
+      "severity": "Warning",
+      "focus": "Finance",
+      "check": {
+        "type": "number_range",
+        "column": "unit_price_eur",
+        "min": 0.01,
+        "max": 100000
+      }
+    },
+    {
+      "id": "recent-manufacture",
+      "name": "Manufactured in the last 5 years",
+      "description": "Older stock may need a state-of-health check before sale (illustrative window).",
+      "severity": "Info",
+      "focus": "Operations",
+      "check": {
+        "type": "max_age_days",
+        "column": "manufacturing_date",
+        "days": 1825
+      }
+    }
+  ]
+}

@@ -82,7 +82,21 @@ class Pattern(_Check):
         return value
 
 
-SimpleCheck = Annotated[Union[NotEmpty, AllowedValues, NumberRange, MaxAgeDays, Pattern], Field(discriminator="type")]
+class Compare(_Check):
+    """Cross-field rule between two columns, read as dates or numbers.
+
+    Example: discharge_date must be on or after admission_date. Rows where either value
+    is empty or cannot be read are skipped: Base already reports those.
+    """
+    type: Literal["compare"]
+    column: Column
+    operator: Literal["<", "<=", "==", ">=", ">"]
+    other_column: Column
+    value_type: Literal["date", "number"] = "date"
+
+
+SimpleCheck = Annotated[Union[NotEmpty, AllowedValues, NumberRange, MaxAgeDays, Pattern, Compare],
+                        Field(discriminator="type")]
 
 
 class Conditional(_Check):
@@ -96,8 +110,12 @@ class Conditional(_Check):
     then: SimpleCheck
 
 
-Check = Annotated[Union[NotEmpty, AllowedValues, NumberRange, MaxAgeDays, Pattern, Conditional],
+Check = Annotated[Union[NotEmpty, AllowedValues, NumberRange, MaxAgeDays, Pattern, Compare, Conditional],
                   Field(discriminator="type")]
+OPERATORS = {"<": ("before", "less than"), "<=": ("on or before", "at most"), "==": ("the same as", "equal to"),
+             ">=": ("on or after", "at least"), ">": ("after", "greater than")}
+COMPARE = {"<": lambda a, b: a < b, "<=": lambda a, b: a <= b, "==": lambda a, b: a == b,
+           ">=": lambda a, b: a >= b, ">": lambda a, b: a > b}
 
 
 class Rule(BaseModel):
@@ -157,6 +175,9 @@ def describe(check: Check) -> str:
                 else f"{check.column} must be a number of at most {check.max:g}.")
     if isinstance(check, MaxAgeDays):
         return f"{check.column} must not be older than {check.days} days."
+    if isinstance(check, Compare):
+        word = OPERATORS[check.operator][0 if check.value_type == "date" else 1]
+        return f"{check.column} must be {word} {check.other_column}."
     return f"{check.column} must match the pattern {check.pattern}."
 
 
@@ -202,6 +223,29 @@ def evaluate(check: Check, data: dict[str, list[str]], is_missing, parse_date, t
             evaluated += 1
             if is_missing(values[i]):
                 failures[i] = f"{col} is empty"
+        return None, col, failures, evaluated
+
+    if isinstance(check, Compare):
+        other = resolve_column(check.other_column, columns)
+        if other is None:
+            return f"column '{check.other_column}' is not in the file", None, {}, 0
+        word = OPERATORS[check.operator][0 if check.value_type == "date" else 1]
+        for i in rows:
+            a, b = values[i].strip(), data[other][i].strip()
+            if is_missing(a) or is_missing(b):
+                continue
+            if check.value_type == "date":
+                (sa, ia), (sb, ib) = parse_date(a), parse_date(b)
+                if sa != "valid" or sb != "valid":
+                    continue
+                left, right = ia, ib  # ISO strings compare in calendar order
+            else:
+                if not (NUMBER_RE.match(a) and NUMBER_RE.match(b)):
+                    continue
+                left, right = float(a.replace(",", "")), float(b.replace(",", ""))
+            evaluated += 1
+            if not COMPARE[check.operator](left, right):
+                failures[i] = f"'{a}' in {col} is not {word} '{b}' in {other}"
         return None, col, failures, evaluated
 
     allowed = None

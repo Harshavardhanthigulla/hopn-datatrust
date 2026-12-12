@@ -1,0 +1,113 @@
+{
+  "id": "finance",
+  "name": "Financial transactions",
+  "layer": "Domain",
+  "description": "Booked account transactions, using ISO 20022 field conventions. Limits are illustrative.",
+  "rules": [
+    {
+      "id": "transaction-id-required",
+      "name": "Transaction ID is present",
+      "description": "A transaction without an ID cannot be reconciled.",
+      "severity": "Critical",
+      "focus": "General",
+      "check": {
+        "type": "not_empty",
+        "column": "transaction_id"
+      },
+      "on_critical": "Reject"
+    },
+    {
+      "id": "currency-code",
+      "name": "Currency is an accepted ISO 4217 code",
+      "description": "ISO 4217 codes this organisation accepts (illustrative list).",
+      "severity": "Critical",
+      "focus": "Finance",
+      "check": {
+        "type": "allowed_values",
+        "column": "currency",
+        "values": [
+          "EUR",
+          "USD",
+          "GBP",
+          "CHF",
+          "PLN",
+          "CZK",
+          "DKK",
+          "SEK"
+        ]
+      }
+    },
+    {
+      "id": "amount-range",
+      "name": "Amount is positive and within limits",
+      "description": "The sign is carried by credit_debit, so the amount itself must be positive; larger amounts need manual booking.",
+      "severity": "Critical",
+      "focus": "Finance",
+      "check": {
+        "type": "number_range",
+        "column": "amount",
+        "min": 0.01,
+        "max": 1000000
+      }
+    },
+    {
+      "id": "credit-debit",
+      "name": "Credit/debit indicator is CRDT or DBIT",
+      "description": "ISO 20022 CreditDebitCode values.",
+      "severity": "Critical",
+      "focus": "Finance",
+      "check": {
+        "type": "allowed_values",
+        "column": "credit_debit",
+        "values": [
+          "CRDT",
+          "DBIT"
+        ],
+        "case_sensitive": true
+      }
+    },
+    {
+      "id": "de-iban",
+      "name": "German counterparty IBAN format",
+      "description": "A German IBAN is DE followed by 20 digits. Applies only to German counterparties.",
+      "severity": "Warning",
+      "focus": "Finance",
+      "check": {
+        "type": "conditional",
+        "if_column": "counterparty_country",
+        "if_values": [
+          "DE"
+        ],
+        "then": {
+          "type": "pattern",
+          "column": "counterparty_iban",
+          "pattern": "DE\\d{20}"
+        }
+      }
+    },
+    {
+      "id": "cost-centre",
+      "name": "Cost centre has 4 digits",
+      "description": "Internal convention: four-digit cost centres (illustrative).",
+      "severity": "Warning",
+      "focus": "Operations",
+      "check": {
+        "type": "pattern",
+        "column": "cost_centre",
+        "pattern": "\\d{4}"
+      }
+    },
+    {
+      "id": "current-period",
+      "name": "Booked in the last 13 months",
+      "description": "Older bookings belong to a closed period (illustrative window).",
+      "severity": "Info",
+      "focus": "Finance",
+      "check": {
+        "type": "max_age_days",
+        "column": "booking_date",
+        "days": 400
+      }
+    }
+  ]
+}
