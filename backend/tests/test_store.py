@@ -73,6 +73,10 @@ def test_viewer_can_read_but_never_write(viewer):
         ("patch", "/api/rule-sets/finance/rules/x", {"severity": "Info"}),
         ("post", "/api/rule-sets/organisation/proposals", NOT_EMPTY),
         ("post", "/api/rule-sets/organisation/rules/x/approve", None),
+        ("post", "/api/rule-sets/organisation/rules", NOT_EMPTY),
+        ("put", "/api/rule-sets/organisation/rules/cost-centre-required", NOT_EMPTY),
+        ("delete", "/api/rule-sets/finance/rules/x", None),
+        ("post", "/api/rule-sets/reset", None),
     ]
     for method, url, body in writes:
         response = client.request(method, url, headers=viewer, json=body)
@@ -100,8 +104,11 @@ def test_analyst_cannot_activate_a_rule(analyst):
             "id": "organisation", "name": "Organisation rules", "layer": "Organisation",
             "rules": [{**NOT_EMPTY, "status": "active"}]}),
         client.post("/api/rule-sets/finance/activate", headers=analyst),
+        client.post("/api/rule-sets/organisation/rules", headers=analyst, json={**NOT_EMPTY, "id": "direct"}),
+        client.put("/api/rule-sets/organisation/rules/cost-centre-required", headers=analyst,
+                   json={**NOT_EMPTY, "status": "active"}),
     ]
-    assert [a.status_code for a in attempts] == [403] * 5
+    assert [a.status_code for a in attempts] == [403] * 7
     assert all("Analyst" in a.json()["detail"] for a in attempts)
     assert find_rule("organisation", "cost-centre-required", analyst)["status"] == "proposed"
 
@@ -189,6 +196,39 @@ def test_admin_writes_record_who_from_the_token(admin):
     assert client.put("/api/rule-sets/ops", headers=admin, json={**body, "id": "other"}).status_code == 400
     renamed = client.put("/api/rule-sets/ops", headers=admin, json={**body, "name": "Operations rules"})
     assert renamed.status_code == 200 and renamed.json()["name"] == "Operations rules"
+
+
+def test_admin_adds_edits_and_deletes_single_rules(admin, analyst):
+    url = "/api/rule-sets/organisation/rules"
+    added = client.post(url, headers=admin, json={**NOT_EMPTY, "approved_by": "mallory"})
+    assert added.status_code == 201
+    assert (added.json()["status"], added.json()["approved_by"]) == ("active", "admin")
+    assert client.post(url, headers=admin, json=NOT_EMPTY).status_code == 409
+
+    # Editing a proposal keeps it a proposal, whatever status the body carries.
+    client.post("/api/rule-sets/organisation/proposals", headers=analyst, json={**NOT_EMPTY, "id": "idea"})
+    edited = client.put(f"{url}/idea", headers=admin, json={**NOT_EMPTY, "id": "idea", "name": "Better", "status": "active"})
+    assert (edited.json()["name"], edited.json()["status"], edited.json()["proposed_by"], edited.json()["approved_by"]) \
+        == ("Better", "proposed", "analyst", None)
+    assert client.put(f"{url}/idea", headers=admin, json=NOT_EMPTY).status_code == 400  # id mismatch
+    assert client.put(f"{url}/nope", headers=admin, json={**NOT_EMPTY, "id": "nope"}).status_code == 404
+
+    assert [r["id"] for r in client.delete(f"{url}/idea", headers=admin).json()["rules"]] == ["cost-centre-required"]
+    assert client.delete(f"{url}/idea", headers=admin).status_code == 404
+
+
+def test_reset_restores_the_demo_but_keeps_runs(admin, analyst):
+    original = client.get("/api/rule-sets/supplier", headers=admin).json()["rules"]
+    run_id = check(analyst, "").json()["run"]["id"]
+    client.post("/api/rule-sets/supplier/deactivate", headers=admin)
+    client.delete(f"/api/rule-sets/supplier/rules/{original[0]['id']}", headers=admin)
+    client.post("/api/rule-sets/organisation/proposals", headers=analyst, json=NOT_EMPTY)
+    client.post("/api/rule-sets", headers=admin, json={"id": "junk", "name": "Junk", "layer": "Organisation"})
+
+    sets = client.post("/api/rule-sets/reset", headers=admin).json()["rule_sets"]
+    assert [s["id"] for s in sets] == ["supplier", "patient", "finance", "product", "organisation"]
+    assert sets[0]["active"] and sets[0]["rules"] == original and sets[-1]["rules"] == []
+    assert client.get(f"/api/runs/{run_id}", headers=analyst).status_code == 200
 
 
 # ---------- export and import ----------

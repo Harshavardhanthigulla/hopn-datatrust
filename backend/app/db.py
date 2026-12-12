@@ -150,15 +150,30 @@ def seed() -> None:
 
     Existing rows are never overwritten, so an Admin's edits to a pack survive restarts.
     """
+    with transaction() as conn:
+        _insert_defaults(conn, "system")
+
+
+def restore_defaults(actor: str) -> None:
+    """Drop every stored rule set and insert the original packs and the empty Organisation set.
+
+    The demo passwords are public, so any visitor can change the shared rules; this puts the
+    demo back. It is one transaction, so nobody sees a half-empty list. Saved runs are kept.
+    """
+    with transaction() as conn:
+        conn.execute(rule_sets_table.delete())
+        _insert_defaults(conn, actor)
+
+
+def _insert_defaults(conn: sa.Connection, actor: str) -> None:
     defaults = [(i, load_packs()[pack_id].model_dump(mode="json")) for i, pack_id in enumerate(PACK_IDS)]
     defaults.append((len(PACK_IDS), ORGANISATION_SET))
-    with transaction() as conn:
-        existing = set(conn.scalars(sa.select(rule_sets_table.c.id)))
-        for position, data in defaults:
-            if data["id"] not in existing:
-                rule_set = RuleSet.model_validate({**data, "updated_by": "system", "updated_at": iso(utcnow())})
-                conn.execute(rule_sets_table.insert().values(
-                    id=rule_set.id, position=position, builtin=True, **_columns(rule_set)))
+    existing = set(conn.scalars(sa.select(rule_sets_table.c.id)))
+    for position, data in defaults:
+        if data["id"] not in existing:
+            rule_set = RuleSet.model_validate({**data, "updated_by": actor, "updated_at": iso(utcnow())})
+            conn.execute(rule_sets_table.insert().values(
+                id=rule_set.id, position=position, builtin=True, **_columns(rule_set)))
 
 
 def _columns(rule_set: RuleSet) -> dict:
