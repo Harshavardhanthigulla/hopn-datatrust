@@ -11,16 +11,19 @@ import csv
 import io
 import re
 from collections import Counter, defaultdict
-from datetime import date
+from collections.abc import Iterable
+from datetime import date, datetime, timezone
 from difflib import SequenceMatcher
 
 import pandas as pd
+
+from .rules import RuleSet, describe, evaluate, route_for
 
 MAX_BYTES = 5 * 1024 * 1024
 MAX_ROWS = 100_000
 MAX_COLUMNS = 200
 MAX_CELLS = 1_000_000
-RULES_VERSION = "1.1"
+RULES_VERSION = "2.0"
 # Do not accidentally reject a valid file because csv's default field cap is smaller.
 csv.field_size_limit(MAX_BYTES)
 
@@ -62,6 +65,24 @@ ISSUES = {
     "INCONSISTENT_FORMAT": ("Pass with flag", "The value is spelled differently from the rest of the column."),
     "AMBIGUOUS_DATE": ("Pass with flag", "The date could be read as DD/MM or MM/DD, so it was not converted."),
 }
+
+# Layer 1 (Base) rule names, shown next to each finding like the names of Layer 2 and 3 rules.
+BASE_NAMES = {
+    "EMPTY_ROW": "No empty records", "EXACT_DUPLICATE": "No exact duplicate rows",
+    "INVALID_EMAIL": "Valid email format", "INVALID_DATE": "Valid date format",
+    "INVALID_NUMBER": "Valid number format", "FUZZY_DUPLICATE": "No suspected duplicates",
+    "MISSING_VALUE": "Values are present", "INCONSISTENT_FORMAT": "Consistent spelling",
+    "AMBIGUOUS_DATE": "Unambiguous dates",
+}
+# Base severities follow the Phase 1 routes, so the Base layer behaves exactly as before.
+SEVERITY_OF_ROUTE = {"Reject": "Critical", "Quarantine": "Critical", "Pass with flag": "Warning", "Pass": "Info"}
+
+# Layers 2 and 3 each add one deduction line: min(cap, cap x weighted rate / full_at).
+# Weighted rate = (Critical failures + 0.5 x Warning failures) / cells checked; Info costs nothing.
+LAYER_SCORING = {"Domain": ("DOMAIN_RULES", "Domain rules", 15, 0.05),
+                 "Organisation": ("ORGANISATION_RULES", "Organisation rules", 15, 0.05)}
+SEVERITY_WEIGHT = {"Critical": 1.0, "Warning": 0.5, "Info": 0.0}
+MAX_FINDINGS = 100  # findings returned with examples; every rule still appears in rule_results
 
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$")
 NUMBER_RE = re.compile(r"^[+-]?(\d+|\d{1,3}(,\d{3})+)(\.\d+)?$")
@@ -331,8 +352,37 @@ def deduction(code: str, check: str, unit: str, max_points: float, full_at: floa
             "text": f"{code}: {count} / {denominator} {unit} → −{points} points"}
 
 
-def analyse(raw: bytes) -> dict:
-    """Run every check and return the scorecard, row routing and cleaned CSV in one result."""
+def layer_deduction(layer: str, set_names: list[str], critical: int, warning: int, evaluated: int) -> dict:
+    """One explained line per rule layer, so Domain and Organisation rules never hide inside Base."""
+    code, check, max_points, full_at = LAYER_SCORING[layer]
+    check = f"{check} ({', '.join(set_names)})"
+    base = {"code": code, "check": check, "layer": layer, "max_points": max_points,
+            "critical": critical, "warning": warning}
+    if evaluated == 0:
+        return {**base, "assessed": False, "count": 0, "denominator": 0, "rate": 0.0, "points": 0.0,
+                "text": f"{code}: not assessed (no rule could be applied to this file)"}
+    rate = (critical * SEVERITY_WEIGHT["Critical"] + warning * SEVERITY_WEIGHT["Warning"]) / evaluated
+    points = round(min(max_points, max_points * rate / full_at), 1)
+    return {**base, "assessed": True, "count": critical + warning, "denominator": evaluated,
+            "rate": round(rate, 4), "points": points,
+            "text": f"{code}: {critical} critical + {warning} warning of {evaluated} values checked → −{points} points"}
+
+
+def final_score(deductions: list[dict]) -> float:
+    """100 minus the rounded deductions. With rule layers the lines can exceed 100, so floor at 0."""
+    return max(0.0, round(100 - sum(d["points"] for d in deductions), 1))
+
+
+def analyse(raw: bytes, rule_sets: Iterable[RuleSet | dict] = (), today: date | None = None) -> dict:
+    """Run Layer 1 (Base), then each selected rule set's active rules, and return one result.
+
+    `today` is only for rules like "not older than N days"; tests pass a fixed date.
+    Inactive rule sets and rules that are not active (proposed, inactive, rejected) are ignored,
+    so a proposal can never affect a result before an Admin approves it.
+    """
+    rule_sets = [rs if isinstance(rs, RuleSet) else RuleSet.model_validate(rs) for rs in rule_sets]
+    rule_sets = [rs for rs in rule_sets if rs.active]
+    today = today or datetime.now(timezone.utc).date()
     df, delimiter, ignored_columns = read_csv(raw)
     columns = [str(c) for c in df.columns]
     data = {c: df[col].astype(str).tolist() for c, col in zip(columns, df.columns)}
@@ -434,6 +484,38 @@ def analyse(raw: bytes) -> dict:
             inconsistent_count += 1
             add(i, "INCONSISTENT_FORMAT", c, f"'{v}' {problem}")
 
+    # Every finding code carries its rule name, layer, severity, focus, route and explanation.
+    meta = {code: {"rule_name": BASE_NAMES[code], "layer": "Base", "severity": SEVERITY_OF_ROUTE[route],
+                   "focus": "General", "route": route, "explanation": explanation, "rule_set": None}
+            for code, (route, explanation) in ISSUES.items()}
+
+    # Layers 2 and 3: each active rule of each selected rule set, in order.
+    rule_results = []
+    layer_totals: dict[str, dict] = {}
+    for rs in rule_sets:
+        totals = layer_totals.setdefault(rs.layer, {"names": [], "critical": 0, "warning": 0, "evaluated": 0})
+        totals["names"].append(rs.name)
+        for rule in rs.rules:
+            if rule.status != "active":
+                continue
+            code = f"{rs.id}:{rule.id}"
+            route = route_for(rule)
+            explanation = rule.description or describe(rule.check)
+            meta[code] = {"rule_name": rule.name, "layer": rs.layer, "severity": rule.severity,
+                          "focus": rule.focus, "route": route, "explanation": explanation, "rule_set": rs.name}
+            not_assessed, column, failures, evaluated = evaluate(rule.check, data, is_missing, parse_date, today)
+            for i, detail in failures.items():
+                add(i, code, column, detail)
+            if rule.severity in ("Critical", "Warning"):
+                totals[rule.severity.lower()] += len(failures)
+            totals["evaluated"] += evaluated
+            rule_results.append({
+                "code": code, "rule_set": rs.name, "rule_name": rule.name, "layer": rs.layer,
+                "severity": rule.severity, "focus": rule.focus, "route": route, "explanation": explanation,
+                "status": "not_assessed" if not_assessed else ("failed" if failures else "passed"),
+                "not_assessed_reason": not_assessed, "rows_affected": len(failures), "values_checked": evaluated,
+            })
+
     # Score: 100 minus the rounded deductions, so the displayed numbers always add up.
     counts = {
         "MISSING_VALUES": (missing_cells, n * len(columns)),
@@ -442,37 +524,44 @@ def analyse(raw: bytes) -> dict:
         "INCONSISTENT_VALUES": (inconsistent_count, consistency_cells),
         "FUZZY_DUPLICATES": (len(pairs), fuzzy_rows_assessed),
     }
-    deductions = [deduction(code, check, unit, cap, full_at, *counts[code])
+    deductions = [{**deduction(code, check, unit, cap, full_at, *counts[code]), "layer": "Base"}
                   for code, check, unit, cap, full_at in SCORING]
-    score = round(100 - sum(d["points"] for d in deductions), 1)
+    deductions += [layer_deduction(layer, t["names"], t["critical"], t["warning"], t["evaluated"])
+                   for layer, t in layer_totals.items()]
+    score = final_score(deductions)
 
     # Routing: the most severe issue on a row decides its route.
-    routes = [max((ISSUES[r["code"]][0] for r in rs), key=ROUTES.index, default="Pass") for rs in reasons]
+    routes = [max((meta[r["code"]]["route"] for r in rs), key=ROUTES.index, default="Pass") for rs in reasons]
     rows = [{"row": i + 1, "route": routes[i], "reasons": reasons[i]} for i in range(n) if reasons[i]]
 
-    # Top issues: ranked by route severity x rows affected, with up to 3 example rows.
+    # Findings: one per rule and column, ranked by route severity x rows affected, with up to 3 examples.
     grouped: dict[tuple, list[int]] = defaultdict(list)
     for i, rs in enumerate(reasons):
         for key in dict.fromkeys((r["code"], r["column"]) for r in rs):
             grouped[key].append(i)
-    top_issues = []
+    findings = []
     for (code, column), idx in grouped.items():
-        route = ISSUES[code][0]
-        top_issues.append({
-            "code": code, "column": column, "route": route, "explanation": ISSUES[code][1],
-            "rows_affected": len(idx), "rank_score": ROUTES.index(route) * len(idx),
+        m = meta[code]
+        findings.append({
+            "code": code, "column": column, "route": m["route"], "explanation": m["explanation"],
+            "rule_name": m["rule_name"], "layer": m["layer"], "severity": m["severity"], "focus": m["focus"],
+            "rule_set": m["rule_set"],
+            "rows_affected": len(idx), "rank_score": ROUTES.index(m["route"]) * len(idx),
             "examples": [{"row": i + 1,
                           "detail": samples[(code, column)][i],
                           "values": {c: data[c][i] for c in columns}} for i in idx[:3]],
         })
-    top_issues.sort(key=lambda t: (-t["rank_score"], -t["rows_affected"], t["code"]))
+    findings.sort(key=lambda t: (-t["rank_score"], -t["rows_affected"], t["code"]))
 
     cleaned_csv, kept = build_cleaned(columns, data, types, canonical, routes, delimiter)
 
     return {
         "rules_version": RULES_VERSION,
         "limits": {"bytes": MAX_BYTES, "rows": MAX_ROWS, "columns": MAX_COLUMNS, "cells": MAX_CELLS},
-        "reason_codes": {code: explanation for code, (_, explanation) in ISSUES.items()},
+        "reason_codes": {code: m["explanation"] for code, m in meta.items()},
+        "finding_codes": meta,
+        "rule_sets": [{"id": rs.id, "name": rs.name, "layer": rs.layer} for rs in rule_sets],
+        "rule_results": rule_results,
         "file": {"rows": n, "columns": len(columns), "delimiter": delimiter, "ignored_columns": ignored_columns},
         "score": score,
         "deductions": deductions,
@@ -482,7 +571,9 @@ def analyse(raw: bytes) -> dict:
                      "consistency_checked": c in canonical} for c in columns],
         "fuzzy": {"column": fuzzy_col, "column_reason": fuzzy_reason, "threshold": 0.9,
                   "rows_assessed": fuzzy_rows_assessed, "pairs": pairs[:50], "pair_count": len(pairs)},
-        "top_issues": top_issues[:10],
+        "top_issues": findings[:10],
+        "findings": findings[:MAX_FINDINGS],
+        "findings_total": len(findings),
         "routing": {"default_route": "Pass", "summary": {r: routes.count(r) for r in ROUTES}, "rows": rows},
         "cleaned": {"rows_kept": kept, "rows_excluded": n - kept, "csv": cleaned_csv},
         "supported_date_formats": list(SUPPORTED_DATE_FORMATS),
