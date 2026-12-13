@@ -24,6 +24,7 @@ Users and access:
 - Proper handling of real personal data (GDPR) before real accounts are used.
 
 Rules:
+- Show each user only the rules for their own view on the Rules page. Results are already filtered by view on the server; the rule list is still shared.
 - Delete or rename a whole rule set in the interface.
 - Pick columns from the uploaded file instead of typing their names.
 - Warn when two people edit the same rule set.
