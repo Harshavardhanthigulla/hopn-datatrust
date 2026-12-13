@@ -235,3 +235,16 @@ def test_refused_and_allowed_patterns_really_differ_in_speed():
     start = time.perf_counter()
     re.fullmatch("a*a*a*b", "a" * 1000 + "c")  # three open repeats: the most the guard allows
     assert time.perf_counter() - start < 2
+
+
+def test_rules_past_the_time_limit_are_skipped_and_say_so(monkeypatch):
+    from app import quality
+    checks = (rule({"type": "not_empty", "column": "iban"}, severity="Critical"),)
+    normal = run(*checks)
+    monkeypatch.setattr(quality, "CHECK_TIME_BUDGET", -1)
+    late = run(*checks)
+    assert rule_result(late)["status"] == "not_assessed"
+    assert "time limit" in rule_result(late)["not_assessed_reason"]
+    base = [d for d in normal["deductions"] if d["layer"] == "Base"]
+    assert [d for d in late["deductions"] if d["layer"] == "Base"] == base
+    assert [d["assessed"] for d in late["deductions"] if d["layer"] == "Organisation"] == [False]

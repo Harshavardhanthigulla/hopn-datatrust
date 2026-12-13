@@ -252,7 +252,7 @@ def resolve_column(name: str, columns: list[str]) -> str | None:
 
 
 def evaluate(check: Check, data: dict[str, list[str]], is_missing, parse_date, today: date,
-             rows: range | list[int] | None = None) -> tuple[str | None, str | None, dict[int, str], int]:
+             rows: range | list[int] | None = None, deadline: float = float("inf")) -> tuple[str | None, str | None, dict[int, str], int]:
     """Apply one check. Returns (not_assessed_reason, column, failures {row index: detail}, cells evaluated).
 
     A rule whose column is not in the file is "not assessed" rather than failed: the
@@ -269,7 +269,7 @@ def evaluate(check: Check, data: dict[str, list[str]], is_missing, parse_date, t
             return f"column '{check.if_column}' is not in the file", None, {}, 0
         wanted = {v.strip().casefold() for v in check.if_values}
         subset = [i for i in rows if data[if_col][i].strip().casefold() in wanted]
-        reason, col, failures, evaluated = evaluate(check.then, data, is_missing, parse_date, today, subset)
+        reason, col, failures, evaluated = evaluate(check.then, data, is_missing, parse_date, today, subset, deadline)
         failures = {i: f"{if_col} is '{data[if_col][i].strip()}', so {d}" for i, d in failures.items()}
         return reason, col, failures, evaluated
 
@@ -314,10 +314,12 @@ def evaluate(check: Check, data: dict[str, list[str]], is_missing, parse_date, t
     if isinstance(check, AllowedValues):
         allowed = {v.strip() if check.case_sensitive else v.strip().casefold() for v in check.values}
     pattern = re.compile(check.pattern) if isinstance(check, Pattern) else None
-    deadline = time.monotonic() + PATTERN_TIME_LIMIT
+    pattern_deadline = time.monotonic() + PATTERN_TIME_LIMIT
 
     for i in rows:
         if pattern is not None and time.monotonic() > deadline:
+            return "skipped: the time limit for this check was reached", None, {}, 0
+        if pattern is not None and time.monotonic() > pattern_deadline:
             # A second line of defence after risky_pattern(): stop rather than hold the slot.
             return (f"the pattern took longer than {PATTERN_TIME_LIMIT:g} s on this file; please simplify it",
                     None, {}, 0)

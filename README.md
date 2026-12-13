@@ -1,132 +1,151 @@
 # HOPn DataTrust
 
-A Next.js + TypeScript website with a FastAPI + Pandas CSV quality demo. The site explains Find / Fix / Keep fixed and the three service packages. The demo gives an explained score, issue examples, row routing and downloads without retaining uploads.
+A Next.js and TypeScript website with a FastAPI and Pandas data-quality demo. The site explains the Find, Fix, Keep fixed approach, the service packages and the AI agent packages. The demo checks a CSV against three layers of rules, explains the score, routes every row and keeps a seven-day history.
 
-Repository: https://github.com/Harshavardhanthigulla/hopn-datatrust
+- Live website: https://hopn-datatrust.onrender.com
+- Live demo: https://hopn-datatrust.onrender.com/demo/
+- API health: https://hopn-datatrust-api.onrender.com/health
+- Repository: https://github.com/Harshavardhanthigulla/hopn-datatrust
 
-- **Live website:** https://hopn-datatrust.onrender.com
-- **Live demo:** https://hopn-datatrust.onrender.com/demo/
-- **API health:** https://hopn-datatrust-api.onrender.com/health
+The services run on Render and deploy from `main`; development happens on `dev`. The first request after a quiet period can wait about a minute while the free API wakes.
 
-Both services run on Render's free hosting and deploy from `main`. Development happens on `dev`. The first request after a quiet period can wait about a minute while the API wakes.
+## What phase 2 added
+
+### Three rule layers
+
+| Layer | What it is | Who changes it |
+|---|---|---|
+| Base | The phase 1 checks: completeness, duplicates, validity, consistency | Fixed in code |
+| Domain packs | Supplier, Patient (synthetic), Financial transactions, Product and battery | Admin |
+| Organisation rules | Rules defined in the interface, without code | Admin; Analysts propose |
+
+There are seven rule types, stored as JSON: not empty, allowed values, number range, date not older than N days, pattern, compare two columns, and conditional (for example, if `country` is `DE` then `postcode` has 5 digits).
+
+Every finding shows its rule name, layer, severity, affected rows and examples. Critical sends a row to Quarantine or Reject, Warning to Pass with flag, and Info is only reported. Each domain or organisation layer has its own score line: up to 15 points, reached when 5% of the checked values fail. A Warning counts half.
+
+Rule sets can be exported and imported as JSON. An invalid file is refused with the reason. A check applies at most 5 rule sets, each with at most 200 rules. A rule whose column is not in the file is reported as "Not assessed".
+
+### Users and roles
+
+| Role | Can do | Default view |
+|---|---|---|
+| Admin | Everything, including users and rules | All findings |
+| Analyst | Run checks, choose rule sets, propose rules | Chosen when the user is created |
+| Viewer | See results and rules | Chosen when the user is created |
+
+The view is All, Finance or Operations. It filters which findings are shown, never the score. A proposed rule has no effect until an Admin approves it. The server checks the permission on every request.
+
+The first Admin comes from `ADMIN_EMAIL` and `ADMIN_PASSWORD`. The Admin creates other users on the Users tab and sends each one a link that works once, for 48 hours. The user chooses their own password, so the Admin never sees it. Five wrong passwords lock an account for 15 minutes. Signing out, deactivating a user or changing their role ends their sessions.
+
+Roles and permissions are database rows. To add a read-only role:
+
+```sql
+INSERT INTO roles (name, description) VALUES ('Auditor', 'Reads only.');
+INSERT INTO role_permissions (role_id, permission_id)
+SELECT r.id, p.id FROM roles r, permissions p
+WHERE r.name = 'Auditor' AND p.code = 'view_results';
+```
+
+Test logins: there are three test accounts (Admin, Analyst, Viewer), but their passwords are not published on the site or in this repository. With published passwords, anyone who found the public link could sign in as Admin and change the shared rules. The logins are sent with the submission email.
 
 ## Run locally
 
-Prerequisites: Python 3.13 and Node.js 22.14 or newer in the Node 22 line. Start commands below from the repository root. Docker is optional locally.
+You need Python 3.13 and Node.js 22 (22.14 or newer). Run the commands from the repository root. Without `DATABASE_URL` the API keeps users, rules and results in memory, so they are lost on restart.
 
-### Windows PowerShell
-
-One-time installation:
+Windows PowerShell:
 
 ```powershell
 python -m venv backend/.venv
 backend/.venv/Scripts/python -m pip install -r backend/requirements.txt
 npm.cmd --prefix frontend ci
-```
 
-Start the API in one terminal:
-
-```powershell
+# terminal 1
+$env:ADMIN_EMAIL = "admin@example.com"
+$env:ADMIN_PASSWORD = "choose at least 12 characters"
 backend/.venv/Scripts/python -m uvicorn app.main:app --app-dir backend --reload --port 8000
-```
 
-Start the website in a second terminal:
-
-```powershell
+# terminal 2
 npm.cmd --prefix frontend run dev
 ```
 
-### macOS / Linux
-
-One-time installation:
+macOS or Linux:
 
 ```bash
 python3 -m venv backend/.venv
 backend/.venv/bin/python -m pip install -r backend/requirements.txt
 npm --prefix frontend ci
-```
 
-Start the API in one terminal:
-
-```bash
+# terminal 1
+export ADMIN_EMAIL=admin@example.com
+export ADMIN_PASSWORD='choose at least 12 characters'
 backend/.venv/bin/python -m uvicorn app.main:app --app-dir backend --reload --port 8000
-```
 
-Start the website in a second terminal:
-
-```bash
+# terminal 2
 npm --prefix frontend run dev
 ```
 
-Open **http://localhost:3000**. Defaults work without copying environment files. Stop servers with Ctrl+C. Do not mix localhost and your LAN address accidentally; they are different browser origins.
+Open http://localhost:3000. Use `localhost`, not your network address: the API only accepts the origins it is given.
 
-## Configuration and deployment
+## Configuration
 
-Copy `frontend/.env.example` to `frontend/.env.local` only when overriding local defaults. For hosting, set variables in Render instead. Public frontend variables are baked in at build time: rebuild after changes.
+Public frontend variables are built into the site, so rebuild after changing them. The API reads process variables and does not load `.env` files. The `.env.example` files list the names.
 
-| Variable | Location | Value |
+| Variable | Where | Value |
 |---|---|---|
-| `NEXT_PUBLIC_API_URL` | Frontend | Full API URL; local default `http://localhost:8000` |
-| `NEXT_PUBLIC_SITE_URL` | Frontend | Full website URL for canonical, Open Graph and sitemap; local default `http://localhost:3000` |
-| `NEXT_PUBLIC_FORMSPREE_ID` | Frontend | Public Formspree form ID; no default |
-| `ALLOWED_ORIGINS` | API | Comma-separated full website origins, no paths; default `http://localhost:3000` |
-| `NODE_VERSION` | Website build on Render | `22.14.0` |
-| `PORT` | API container | Supplied by Render; defaults to `8000` |
+| `NEXT_PUBLIC_API_URL` | Website | API URL; local default `http://localhost:8000` |
+| `NEXT_PUBLIC_SITE_URL` | Website | Website URL for canonical links and sitemap |
+| `NEXT_PUBLIC_FORMSPREE_ID` | Website | Public Formspree form ID |
+| `NODE_VERSION` | Website on Render | `22.14.0` |
+| `ALLOWED_ORIGINS` | API | Website origins, comma separated, no paths |
+| `AUTH_SECRET` | API | Random key of at least 32 characters; required on Render |
+| `DATABASE_URL` | API | PostgreSQL connection string; required on Render |
+| `ADMIN_EMAIL` | API | First Admin; required on Render |
+| `ADMIN_PASSWORD` | API | 12 to 256 characters; required on Render |
+| `PORT` | API container | Supplied by Render; default `8000` |
 
-Backend `.env.example` documents variables; the API reads process variables, not `.env` files automatically. Never put private credentials in `NEXT_PUBLIC_` variables.
+The contact form posts to Formspree. The receiving inbox is set in the Formspree dashboard. The free plan sends the visitor no confirmation email.
 
-### Contact form (Formspree)
+## Deploy on Render
 
-Create a form at Formspree and put its ID in `NEXT_PUBLIC_FORMSPREE_ID` (`frontend/.env.local` locally, an environment variable on Render). The value `your-form-id` in `.env.example` is only a placeholder. The form ID is public, not a secret. The receiving inbox is set in the Formspree dashboard, not in this code. Keep the email field named `email` so replies reach the visitor. The page shows a success message; the free plan sends the visitor no confirmation email. If submissions return 403, check the form's reCAPTCHA and allowed-domain settings. Formspree and the inbox retain enquiries, independently of demo uploads.
-
-### Render setup
-
-Use this repository, branch `main`, for both services; the API runs in Frankfurt. Changes are made on `dev` and released by merging into `main`. No database or paid service is needed.
+Both services use branch `main`.
 
 | Setting | API | Website |
 |---|---|---|
-| Service | Web Service | Static Site |
+| Type | Web Service (Docker) | Static Site |
 | Root directory | `backend` | `frontend` |
-| Runtime | Docker | Static |
-| Plan | Free | Static hosting |
 | Build | Dockerfile | `npm ci && npm run build` |
-| Publish directory | Not applicable | `out` |
-| Health endpoint | `/health` | Not applicable |
+| Publish directory | | `out` |
+| Health check | `/health` | |
 
-1. Create the API service and record its actual HTTPS URL. Use one process/worker: the analysis lock is process-local.
-2. Create the Static Site. Set `NODE_VERSION`, the API URL, the assigned website URL and the Formspree ID before its final build.
-3. Set the API's `ALLOWED_ORIGINS` to the exact assigned website origin. Add localhost only if you still need local testing against the live API.
-4. Rebuild the website after final URLs are set. No blanket SPA rewrite is required: Next exports a directory for each route.
-5. Test the public site in a logged-out browser, including real contact delivery.
+1. Create a PostgreSQL database (Neon, Frankfurt) and copy its pooled connection string. Tables are created at startup.
+2. Set the API variables above. Use one worker, because the one-check-at-a-time lock is per process.
+3. Set the website variables and build it.
+4. Set `ALLOWED_ORIGINS` to the exact website origin.
+5. Add these headers to the static site for `/*`: `X-Frame-Options: DENY`, `Content-Security-Policy: frame-ancestors 'none'`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`.
 
-To watch the services in the Render dashboard: the API's **Logs** tab shows requests and errors, **Events** shows deploys and restarts, and each deploy keeps its build log under **Deploys**. An external monitor on `/health` (GET or HEAD) reports downtime and keeps the free API awake.
+An external monitor on `/health` reports downtime and keeps the free API awake.
 
-Render API cold starts can delay the first request. The site checks readiness for up to 90 seconds before sending an upload, then allows up to 120 seconds for processing. Other pages warm the API quietly. This is not an uptime guarantee. Keep services active for seven days after submission, check daily, and record any interruption.
+## What is stored
 
-Hosting reference: https://render.com/docs/free
-Static export reference: https://nextjs.org/docs/app/guides/static-exports
+- The uploaded CSV and the cleaned CSV are not stored. The check runs in memory.
+- The result of a check is kept for 7 days (at most 500 runs): the score, the findings, up to 3 example rows per finding with all their values, and the first 100 routed rows. Every signed-in user of the organisation can open it.
+- Rule sets and users (email, name, password hash) are stored in the database.
+- The sign-in token is kept in the browser's `sessionStorage` and disappears with the tab.
+- Contact enquiries are kept by Formspree and the receiving inbox.
 
-### LAN testing, only if needed
+Use synthetic data only.
 
-For another device on your network, set `NEXT_PUBLIC_API_URL=http://YOUR_PC_IP:8000`, bind Uvicorn with `--host 0.0.0.0`, and add `http://YOUR_PC_IP:3000` to `ALLOWED_ORIGINS`. Restart both processes. For example, set backend variables with `$env:ALLOWED_ORIGINS="..."` in PowerShell, or `export ALLOWED_ORIGINS="..."` in bash. A phone's localhost points to the phone, not your computer. CORS controls browser access; it is not authentication.
+## Design decisions
 
-## Design decisions and assumptions
+- The website is static and the API is separate, so pages load without waiting for a server.
+- Rules are data, not code, so they can be edited, exported and imported. A rule never runs user code. Patterns that could take very long are refused.
+- Every point lost traces to a count, a denominator and a published threshold.
+- The demo measures consistency, not timeliness, for the base layer, because a CSV carries no agreed freshness rule. An organisation can add a date-age rule.
+- A person decides uncertain cases. Similar names and ambiguous dates are flagged, not removed or guessed.
 
-**Decisions**
+Assumptions: input is a UTF-8 CSV with a header row; numbers use a dot as the decimal separator; the cleaned file contains the Pass and Pass with flag rows, and missing values stay empty.
 
-- **Static website, separate API.** The pages are exported as static files, so they load without waiting for a server. Only the demo depends on the free API waking up.
-- **Consistency rather than timeliness.** An uploaded CSV carries no agreed reference date or freshness rule, so a timeliness score would rest on an invented one. Spacing and capitalisation variants can be measured from the file itself and fixed safely.
-- **Explainable rules rather than a model.** Every point lost traces to a count, a denominator and a published threshold.
-- **Nothing is stored.** The CSV is the raw request body, processed in memory; downloads are built in the browser.
-- **A person decides uncertain cases.** Similar names and ambiguous dates are flagged, not removed or guessed.
-
-**Assumptions**
-
-- Input is a UTF-8 CSV with a header row. There is no user-supplied schema, so column types are inferred from names and values, and no field is treated as required.
-- Numbers use a dot as the decimal separator.
-- The "cleaned file" means rows safe enough to pass on (Pass and Pass with flag). Missing values are left empty, never filled.
-
-## Checks, score and routing
+## Base layer: checks, score and routing
 
 All cells initially remain text, preserving identifiers such as `00123`. UTF-8/BOM CSVs are accepted, with comma, semicolon, tab or pipe detected. Headers must be unique and non-empty. `_row` and `_route` are reserved, except in a cleaned download: when they are the first two columns and hold row numbers and Pass / Pass with flag, they are ignored so the file can be checked again. A cleaned file need not score 100, because missing values, ambiguous dates and suspected duplicates are left for a person to resolve. Malformed row widths and invalid CSV syntax are rejected. Blank physical lines are skipped; delimiter-only records are retained and rejected as empty records.
 
@@ -153,74 +172,59 @@ Dates: `YYYY-MM-DD`, `DD.MM.YYYY`, `DD Mon YYYY`. For slash dates, try DD/MM and
 | Quarantine | Invalid email, date or number |
 | Reject | Entirely empty record or extra exact copy |
 
-The most severe issue wins. Required business fields are not guessed. Top issues are ranked by severity times affected rows, with up to three examples per issue and ten issue groups displayed.
+The most severe issue wins. Required business fields are not guessed; add a rule for them. Top issues are ranked by severity times affected rows, with up to three examples per issue and ten issue groups displayed.
 
 ## API and downloads
 
-- `GET /health`: running process check.
-- `GET /api/sample.csv`: deterministic synthetic practice data.
-- `POST /api/check`: raw CSV body, not multipart. Returns JSON; error responses contain a readable `detail`.
+All endpoints except `/health`, `/api/login` and the two invite calls need a sign-in. Interactive documentation is at `/docs` on the API.
 
-Rules version `1.1` uses **compact routing**: `routing.rows` contains only non-Pass rows, `routing.default_route` is `Pass`, and `file.rows` gives the complete row range. Each exception includes its row number, route, reason codes, affected columns and related row where applicable. `reason_codes` explains codes once. Deploy frontend and API together because this changes the previous response contract.
+| Endpoint | Purpose |
+|---|---|
+| `GET /health` | Running check |
+| `POST /api/login`, `POST /api/logout`, `GET /api/me` | Sign in, sign out, current user |
+| `POST /api/check?rule_sets=` | Check a raw CSV body |
+| `GET /api/sample.csv`, `GET /api/samples/{pack}.csv` | Synthetic samples |
+| `GET /api/runs`, `GET /api/runs/{id}` | Saved results |
+| `/api/rule-sets` | Read, create, edit, activate, import, export, reset; propose, approve and reject rules |
+| `/api/users`, `/api/roles`, `/api/invite/*` | Users, roles and invite links |
+
+Results use compact routing: `routing.rows` contains only non-Pass rows, `routing.default_route` is `Pass`, and `file.rows` gives the complete row range. Each exception includes its row number, route, reason codes, affected columns and related row where applicable. `reason_codes` explains codes once. Deploy frontend and API together because this changes the previous response contract.
 
 The frontend reconstructs only the first 100 rows for the table. The JSON download reconstructs every row decision, including Pass rows, without duplicating the cleaned CSV. It includes selected example values, not every original value; keep the original file.
 
 The cleaned CSV keeps Pass and Pass-with-flag rows, adds `_row` and `_route`, trims whitespace, turns missing placeholders into empty cells, normalises eligible category case, and standardises unambiguous dates. It preserves the input delimiter and includes a UTF-8 BOM for Excel. Formula-like text and headings beginning with `=`, `+`, `-` or `@` (after leading whitespace) get an apostrophe prefix; valid signed numeric literals remain unchanged. This is an intentional export transformation, not an edit to the source file. Review flagged rows before downstream use.
 
-Uploads are processed in memory; file contents are not saved to disk or application logs. Analysis responses use `Cache-Control: no-store`; no browser local storage is used. Responses may be compressed in transit. Contact submissions are the separate retention exception described above.
-
-## Optional verification commands
-
-Backend tests, from the repository root (Windows):
+## Tests
 
 ```powershell
 backend/.venv/Scripts/python -m pip install -r backend/requirements-dev.txt
 backend/.venv/Scripts/python -m pytest backend/tests -q
+npm.cmd --prefix frontend test
+npm.cmd --prefix frontend run typecheck
+npm.cmd --prefix frontend run build
 ```
 
-Backend tests (macOS/Linux):
+On macOS or Linux use `backend/.venv/bin/python` and `npm`. The tests include one per rule type and one showing that an Analyst cannot activate a rule. To run the backend tests on PostgreSQL, set `TEST_DATABASE_URL` to a throwaway database. The tests delete every table, so never point it at real data.
 
-```bash
-backend/.venv/bin/python -m pip install -r backend/requirements-dev.txt
-backend/.venv/bin/python -m pytest backend/tests -q
-```
-
-Frontend checks: run `npm --prefix frontend test`, `npm --prefix frontend run typecheck`, and `npm --prefix frontend run build` (use `npm.cmd` on Windows). The export is `frontend/out`.
-
-Docker verification, from the repository root, with Docker running:
+Docker:
 
 ```bash
 docker build -t hopn-datatrust-api:local backend
-docker run --rm -p 8000:8000 -e PORT=8000 hopn-datatrust-api:local
+docker run --rm -p 8000:8000 -e ADMIN_EMAIL=admin@example.com -e ADMIN_PASSWORD='choose at least 12 characters' hopn-datatrust-api:local
 ```
-
-Stop any native API on port 8000 first. Docker is the hosting package, not an extra service or database. The container runs Python 3.13.1 and honours Render's PORT.
 
 ## Measured performance
 
-`backend/scripts/benchmark.py` generates 40,000 synthetic rows by 8 columns in memory: 5,080,057 input bytes and 320,000 cells. On the local Windows/Python 3.13.1 run it took 4.175 seconds, produced 5,632,643 uncompressed response bytes (including cleaned CSV), and reached 137.6 MB peak process memory. This is one measured workload, not a worst-case bound or a free-hosting speed guarantee.
+Phase 2, on 13 December 2026: the container limited to 512 MB and 0.1 CPU, with PostgreSQL beside it on the same machine. This approximates a free instance; it is not a measurement on Render.
 
-Harsher shapes inside the same limits, measured on the same machine (analysis plus JSON encoding, uncompressed response):
-
-| Shape | Input | Time | Response | Peak memory |
-|---|---:|---:|---:|---:|
-| 100,000 × 10, every row flagged | 3.1 MB | 8.4 s | 24.5 MB | 203 MB |
-| 100,000 × 2, long distinct names | 4.7 MB | 7.3 s | 6.1 MB | 152 MB |
-| 5,000 × 200, mostly empty | 1.0 MB | 2.8 s | 41.7 MB | 207 MB |
-
-The API's Docker image was also run locally with 512 MB of memory and 0.1 CPU, to approximate a free instance (not a measurement on Render itself):
-
-| Case | Time |
+| Case | Result |
 |---|---:|
-| Start until `/health` answers | 41 s |
-| Sample file | under 1 s |
-| 20,000 rows × 8 (2.4 MB) | 23 s |
-| 40,000 rows × 8 (4.8 MB) | 41 s |
-| 5,000 × 200, mostly empty | 42 s |
-| 100,000 × 10, every row flagged | 102 s |
+| Start until `/health` answers | 23 s |
+| 100,000 rows (4.7 MB) with supplier and organisation rules | 78 s |
+| Peak memory during these tests | 325 MB |
 
-Nothing ran out of memory (peak 397 MB). The last case is close to the browser's 120-second limit, and during it one health check took 21 seconds, which a host could treat as an unresponsive service. Lowering the cell limit would be the first remedy.
+A check that has run for 90 seconds skips its remaining rules and reports them as "Not assessed". The browser gives up after 120 seconds.
 
-Measured on the live Render API on 5 December 2026, including upload and download: 20,000 rows × 8 took 12 s and 40,000 rows × 8 (4.8 MB) took 23 s. Lighthouse on the live site scored 100 for accessibility, best practices and SEO on all seven pages, and 94–99 for performance. These are single runs.
+Phase 1, on the live Render API on 5 December 2026, including upload and download: 20,000 rows by 8 columns took 12 s and 40,000 rows took 23 s. Lighthouse scored 100 for accessibility, best practices and SEO on the seven pages of that release. These are single runs.
 
-See NOTE.md for limitations and AI disclosure.
+See [NOTE.md](NOTE.md) for open points and AI use, and [CHANGELOG.md](CHANGELOG.md) for changes.
