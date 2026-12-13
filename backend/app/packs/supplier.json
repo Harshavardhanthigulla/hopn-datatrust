@@ -1,0 +1,126 @@
+{
+  "id": "supplier",
+  "name": "Supplier master data",
+  "layer": "Domain",
+  "description": "Vendor records used for purchasing and payments. Formats follow the cited public standards; the country list and review interval are illustrative defaults.",
+  "rules": [
+    {
+      "id": "supplier-id-required",
+      "name": "Supplier ID is present",
+      "description": "Without an ID the record cannot be linked to orders or payments.",
+      "severity": "Critical",
+      "focus": "General",
+      "check": {
+        "type": "not_empty",
+        "column": "supplier_id"
+      },
+      "on_critical": "Reject"
+    },
+    {
+      "id": "country-code",
+      "name": "Country is a known ISO code",
+      "description": "Two-letter ISO 3166-1 codes for the countries this organisation buys from (illustrative list).",
+      "severity": "Warning",
+      "focus": "Operations",
+      "check": {
+        "type": "allowed_values",
+        "column": "country",
+        "values": [
+          "DE",
+          "AT",
+          "CH",
+          "FR",
+          "NL",
+          "BE",
+          "IT",
+          "ES",
+          "PL",
+          "CZ",
+          "DK",
+          "SE"
+        ]
+      }
+    },
+    {
+      "id": "de-postcode",
+      "name": "German postcodes have 5 digits",
+      "description": "German postcodes are five digits. Applies only to rows where country is DE.",
+      "severity": "Critical",
+      "focus": "Operations",
+      "check": {
+        "type": "conditional",
+        "if_column": "country",
+        "if_values": [
+          "DE"
+        ],
+        "then": {
+          "type": "pattern",
+          "column": "postcode",
+          "pattern": "\\d{5}"
+        }
+      }
+    },
+    {
+      "id": "de-vat-id",
+      "name": "German VAT ID format",
+      "description": "A German USt-IdNr is DE followed by nine digits, the first not zero (BMF construction rules). Format check only; VIES confirms that it exists.",
+      "severity": "Critical",
+      "focus": "Finance",
+      "check": {
+        "type": "conditional",
+        "if_column": "country",
+        "if_values": [
+          "DE"
+        ],
+        "then": {
+          "type": "pattern",
+          "column": "vat_id",
+          "pattern": "DE[1-9]\\d{8}"
+        }
+      }
+    },
+    {
+      "id": "de-iban",
+      "name": "German IBAN format",
+      "description": "A German IBAN has 22 characters: DE and 20 digits. Format check only; the check digits are not verified.",
+      "severity": "Critical",
+      "focus": "Finance",
+      "check": {
+        "type": "conditional",
+        "if_column": "country",
+        "if_values": [
+          "DE"
+        ],
+        "then": {
+          "type": "pattern",
+          "column": "iban",
+          "pattern": "DE\\d{20}"
+        }
+      }
+    },
+    {
+      "id": "bic-format",
+      "name": "BIC has 8 or 11 characters",
+      "description": "ISO 9362: 4-character party prefix, 2-letter country, 2-character suffix and an optional 3-character branch.",
+      "severity": "Warning",
+      "focus": "Finance",
+      "check": {
+        "type": "pattern",
+        "column": "bic",
+        "pattern": "[A-Z0-9]{4}[A-Z]{2}[A-Z0-9]{2}([A-Z0-9]{3})?"
+      }
+    },
+    {
+      "id": "review-current",
+      "name": "Record reviewed in the last 2 years",
+      "description": "Supplier data should be re-confirmed regularly (illustrative two-year interval).",
+      "severity": "Info",
+      "focus": "Operations",
+      "check": {
+        "type": "max_age_days",
+        "column": "last_reviewed",
+        "days": 730
+      }
+    }
+  ]
+}

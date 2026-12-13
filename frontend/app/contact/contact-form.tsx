@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import { packages } from "../../lib/site";
+import { agentPackages, packages } from "../../lib/site";
 
 export default function ContactForm() {
   const [selected, setSelected] = useState("");
@@ -9,7 +9,7 @@ export default function ContactForm() {
   const [success, setSuccess] = useState(false);
   const [error, setError] = useState("");
   const formId = process.env.NEXT_PUBLIC_FORMSPREE_ID?.trim();
-  useEffect(() => { const value = new URLSearchParams(window.location.search).get("package"); if (packages.some(p => p.id === value)) setSelected(value!); }, []);
+  useEffect(() => { const value = new URLSearchParams(window.location.search).get("package"); if ([...packages, ...agentPackages].some(p => p.id === value)) setSelected(value!); }, []);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); if (busy) return;
@@ -33,7 +33,7 @@ export default function ContactForm() {
     {!formId && <p className="notice">This preview is not accepting enquiries yet. You can explore the form, but no message will be sent.</p>}
     <div className="form-two"><div><label htmlFor="contact-name">Name <span>(required)</span></label><input id="contact-name" name="name" autoComplete="name" maxLength={120} required /></div><div><label htmlFor="contact-email">Email <span>(required)</span></label><input id="contact-email" name="email" type="email" autoComplete="email" maxLength={254} required /></div></div>
     <label htmlFor="contact-company">Organisation <span>(optional)</span></label><input id="contact-company" name="company" autoComplete="organization" maxLength={200} />
-    <label htmlFor="contact-package">I’m interested in</label><select id="contact-package" name="package" value={selected} onChange={event => setSelected(event.target.value)}><option value="">A demo / help choosing</option>{packages.map(p => <option value={p.id} key={p.id}>{p.name}</option>)}<option value="agents">AI agent data readiness</option></select>
+    <label htmlFor="contact-package">I’m interested in</label><select id="contact-package" name="package" value={selected} onChange={event => setSelected(event.target.value)}><option value="">A demo / help choosing</option><optgroup label="Data quality">{packages.map(p => <option value={p.id} key={p.id}>{p.name}</option>)}</optgroup><optgroup label="AI agents">{agentPackages.map(p => <option value={p.id} key={p.id}>{p.name}</option>)}</optgroup></select>
     <label htmlFor="contact-message">What would you like to improve? <span>(required)</span></label><textarea id="contact-message" name="message" rows={6} minLength={10} maxLength={5000} required aria-describedby="message-help" /><p id="message-help" className="small">10–5,000 characters. Please share the challenge, not the underlying records.</p>
     <div className="honeypot" aria-hidden="true"><label htmlFor="contact-gotcha">Leave this empty</label><input id="contact-gotcha" name="_gotcha" tabIndex={-1} autoComplete="off" /></div>
     <button className="button" type="submit" disabled={busy}>{busy ? "Sending…" : "Send enquiry"}</button>

@@ -1,0 +1,106 @@
+{
+  "id": "patient",
+  "name": "Patient and hospital data (synthetic)",
+  "layer": "Domain",
+  "description": "Hospital admission records. For synthetic data only: the demo never accepts real patient data.",
+  "rules": [
+    {
+      "id": "case-id-required",
+      "name": "Case ID is present",
+      "description": "Every admission needs a case ID to be traceable.",
+      "severity": "Critical",
+      "focus": "General",
+      "check": {
+        "type": "not_empty",
+        "column": "case_id"
+      },
+      "on_critical": "Reject"
+    },
+    {
+      "id": "gender-code",
+      "name": "Gender uses FHIR codes",
+      "description": "HL7 FHIR AdministrativeGender: male, female, other or unknown.",
+      "severity": "Warning",
+      "focus": "Operations",
+      "check": {
+        "type": "allowed_values",
+        "column": "gender",
+        "values": [
+          "male",
+          "female",
+          "other",
+          "unknown"
+        ]
+      }
+    },
+    {
+      "id": "icd10-format",
+      "name": "Diagnosis is an ICD-10-GM code",
+      "description": "ICD-10-GM: a capital letter and two digits, optionally a dot and one or two digits (BfArM). Billing depends on it.",
+      "severity": "Critical",
+      "focus": "Finance",
+      "check": {
+        "type": "pattern",
+        "column": "diagnosis_icd10",
+        "pattern": "[A-Z]\\d{2}(\\.\\d{1,2})?"
+      }
+    },
+    {
+      "id": "kvnr-format",
+      "name": "Statutory insurance number format",
+      "description": "For statutory insurance (GKV) the KVNR is a capital letter and nine digits (§ 290 SGB V). Format check only.",
+      "severity": "Critical",
+      "focus": "Finance",
+      "check": {
+        "type": "conditional",
+        "if_column": "insurance_type",
+        "if_values": [
+          "GKV"
+        ],
+        "then": {
+          "type": "pattern",
+          "column": "kvnr",
+          "pattern": "[A-Z]\\d{9}"
+        }
+      }
+    },
+    {
+      "id": "discharge-after-admission",
+      "name": "Discharge is not before admission",
+      "description": "A stay cannot end before it starts.",
+      "severity": "Critical",
+      "focus": "Operations",
+      "check": {
+        "type": "compare",
+        "column": "discharge_date",
+        "operator": ">=",
+        "other_column": "admission_date"
+      }
+    },
+    {
+      "id": "birth-before-admission",
+      "name": "Birth date is not after admission",
+      "description": "A birth date after the admission date usually means the two fields were swapped.",
+      "severity": "Warning",
+      "focus": "Operations",
+      "check": {
+        "type": "compare",
+        "column": "birth_date",
+        "operator": "<=",
+        "other_column": "admission_date"
+      }
+    },
+    {
+      "id": "recent-admission",
+      "name": "Admission in the last 5 years",
+      "description": "Older cases may fall outside the reporting period (illustrative window).",
+      "severity": "Info",
+      "focus": "Operations",
+      "check": {
+        "type": "max_age_days",
+        "column": "admission_date",
+        "days": 1825
+      }
+    }
+  ]
+}
