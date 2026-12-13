@@ -14,7 +14,7 @@ export const metadata: Metadata = {
 // 'unsafe-inline' for Next's own inline scripts. `next dev` needs eval, so production only.
 const policy = `default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ${apiOrigin} https://formspree.io; object-src 'none'; base-uri 'self'; form-action 'self'`;
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <html lang="en">{process.env.NODE_ENV === "production" && <head><meta httpEquiv="Content-Security-Policy" content={policy} /></head>}<body>
+  return <html lang="en" data-scroll-behavior="smooth">{process.env.NODE_ENV === "production" && <head><meta httpEquiv="Content-Security-Policy" content={policy} /></head>}<body>
     <a className="skip-link" href="#main">Skip to content</a>
     <Navigation /><ApiWarmup />{children}
     <footer className="site-footer"><div><Link className="brand" href="/">HOPn <span>DataTrust</span></Link><p>Better data. Clearer decisions.</p></div>
