@@ -107,7 +107,7 @@ class BodyLimit:
         await send({"type": "http.response.body", "body": body})
 
 
-app = FastAPI(title="HOPn DataTrust API", version="0.5.0")
+app = FastAPI(title="HOPn DataTrust API", version="0.6.0")
 # Innermost, so CORS headers are still added to a 413 and the browser can show the message.
 app.add_middleware(BodyLimit)
 origins = [origin.strip().rstrip("/") for origin in os.getenv(

@@ -25,3 +25,13 @@ test("clean file reconstructs all Pass decisions", () => {
   const clean = { ...result, file: { ...result.file, rows: 2 }, routing: { ...result.routing, rows: [] } };
   assert.deepEqual(routingRows(clean).map(row => [row.row, row.route]), [[1, "Pass"], [2, "Pass"]]);
 });
+
+test("a saved run that kept only some rows never reports the missing ones as Pass", () => {
+  const saved = { ...result, cleaned: { rows_kept: 0, rows_excluded: 120 },
+    routing: { ...result.routing, rows_with_issues: 120, rows_stored: 1 } };
+  const report = issuesReport(saved);
+  assert.equal(report.routing.rows.length, 1);
+  assert.equal(report.routing.rows_with_issues, 120);
+  const complete = { ...saved, routing: { ...saved.routing, rows_with_issues: 1 } };
+  assert.equal(issuesReport(complete).routing.rows.length, 120);
+});

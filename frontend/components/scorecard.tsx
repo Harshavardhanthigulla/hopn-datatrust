@@ -1,4 +1,4 @@
-import type { QualityResult } from "../../lib/quality-types";
+import type { QualityResult } from "../lib/quality-types";
 
 const dimensions = [
   { title: "Completeness", description: "Are the expected cells filled?", codes: ["MISSING_VALUES"], labels: ["Missing cells"], cap: 30 },
@@ -8,6 +8,7 @@ const dimensions = [
 ];
 
 export default function Scorecard({ result }: { result: QualityResult }) {
+  const layers = result.deductions.filter(d => d.layer !== "Base");
   const total = result.deductions.reduce((sum, d) => sum + d.points, 0);
   return <>
     <div className="score-overview">
@@ -23,5 +24,9 @@ export default function Scorecard({ result }: { result: QualityResult }) {
         <div className="metric-total"><span>Deduction</span><strong>{points.toFixed(1)} <small>/ {dimension.cap} pts max</small></strong></div>
       </article>;
     })}</div>
+    {layers.length > 0 && <div className="layer-scores">{layers.map(d => <article key={d.code}>
+      <div><h3>{d.check}</h3><p className="small">{d.assessed ? `${(d.critical ?? 0).toLocaleString()} critical and ${(d.warning ?? 0).toLocaleString()} warning failures in ${d.denominator.toLocaleString()} values checked` : "Not assessed: no rule fits the columns of this file"}</p></div>
+      <p><strong>−{d.points.toFixed(1)}</strong> <span className="small">/ {d.max_points} pts max</span></p>
+    </article>)}</div>}
   </>;
 }
