@@ -10,6 +10,7 @@ from __future__ import annotations
 import csv
 import io
 import re
+import time
 from collections import Counter, defaultdict
 from collections.abc import Iterable
 from datetime import date, datetime, timezone
@@ -24,6 +25,9 @@ MAX_ROWS = 100_000
 MAX_COLUMNS = 200
 MAX_CELLS = 1_000_000
 RULES_VERSION = "2.0"
+# Seconds from the start of a check after which further rules are skipped. The browser gives up
+# after 120 s, and at 0.1 CPU the base checks on the largest file alone took about 100 s.
+CHECK_TIME_BUDGET = 90.0
 # Do not accidentally reject a valid file because csv's default field cap is smaller.
 csv.field_size_limit(MAX_BYTES)
 
@@ -390,6 +394,7 @@ def analyse(raw: bytes, rule_sets: Iterable[RuleSet | dict] = (), today: date | 
     Inactive rule sets and rules that are not active (proposed, inactive, rejected) are ignored,
     so a proposal can never affect a result before an Admin approves it.
     """
+    deadline = time.monotonic() + CHECK_TIME_BUDGET
     rule_sets = [rs if isinstance(rs, RuleSet) else RuleSet.model_validate(rs) for rs in rule_sets]
     rule_sets = [rs for rs in rule_sets if rs.active]
     today = today or datetime.now(timezone.utc).date()
@@ -513,7 +518,11 @@ def analyse(raw: bytes, rule_sets: Iterable[RuleSet | dict] = (), today: date | 
             explanation = rule.description or describe(rule.check)
             meta[code] = {"rule_name": rule.name, "layer": rs.layer, "severity": rule.severity,
                           "focus": rule.focus, "route": route, "explanation": explanation, "rule_set": rs.name}
-            not_assessed, column, failures, evaluated = evaluate(rule.check, data, is_missing, parse_date, today)
+            if time.monotonic() > deadline:
+                not_assessed, column, failures, evaluated = "skipped: the time limit for this check was reached", None, {}, 0
+            else:
+                not_assessed, column, failures, evaluated = evaluate(
+                    rule.check, data, is_missing, parse_date, today, deadline=deadline)
             for i, detail in failures.items():
                 add(i, code, column, detail)
             if rule.severity in ("Critical", "Warning"):
