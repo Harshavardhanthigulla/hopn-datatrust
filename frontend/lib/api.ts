@@ -36,14 +36,21 @@ export async function apiJson<T>(path: string, method = "GET", body?: unknown): 
   return response.json() as Promise<T>;
 }
 
-export async function signIn(username: string, password: string): Promise<void> {
+export async function signIn(email: string, password: string): Promise<void> {
   const response = await fetch(`${apiUrl}/api/login`, {
     method: "POST", headers: { "Content-Type": "application/json" }, cache: "no-store",
-    body: JSON.stringify({ username, password }), signal: AbortSignal.timeout(30000),
+    body: JSON.stringify({ email, password }), signal: AbortSignal.timeout(30000),
   });
   const body = await response.json().catch(() => ({}));
   if (!response.ok) throw new ApiError(errorMessage(body.detail, "Sign-in is not available right now. Please try again."), response.status);
   saveSession({ token: body.access_token as string, user: body.user as User });
+}
+
+/** End the session on the server too, so a copied token stops working; sign out locally either way. */
+export function signOut(): void {
+  // apiFetch reads the token before its first await, so clearing right after is safe.
+  void apiFetch("/api/logout", { method: "POST", keepalive: true }).catch(() => {});
+  clearSession();
 }
 
 // Poll readiness before uploading so cold starts do not consume the upload timeout.

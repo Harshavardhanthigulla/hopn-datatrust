@@ -123,7 +123,7 @@ def test_a_proposal_does_nothing_until_an_admin_approves_it(analyst, admin):
     approved = client.post("/api/rule-sets/organisation/rules/cost-centre-required/approve", headers=admin)
     assert approved.status_code == 200
     rule = approved.json()
-    assert (rule["status"], rule["proposed_by"], rule["approved_by"]) == ("active", "analyst", "admin")
+    assert (rule["status"], rule["proposed_by"], rule["approved_by"]) == ("active", "analyst@example.com", "admin@example.com")
 
     after = check(analyst, "organisation").json()
     result = next(r for r in after["rule_results"] if r["code"] == "organisation:cost-centre-required")
@@ -132,9 +132,9 @@ def test_a_proposal_does_nothing_until_an_admin_approves_it(analyst, admin):
 
 
 def test_a_proposal_cannot_choose_its_own_status_or_approver(analyst):
-    sneaky = {**NOT_EMPTY, "status": "active", "approved_by": "admin", "proposed_by": "someone-else"}
+    sneaky = {**NOT_EMPTY, "status": "active", "approved_by": "admin@example.com", "proposed_by": "someone-else"}
     rule = client.post("/api/rule-sets/organisation/proposals", headers=analyst, json=sneaky).json()
-    assert (rule["status"], rule["proposed_by"], rule["approved_by"]) == ("proposed", "analyst", None)
+    assert (rule["status"], rule["proposed_by"], rule["approved_by"]) == ("proposed", "analyst@example.com", None)
 
 
 def test_reject_and_the_rules_for_deciding(analyst, admin):
@@ -189,8 +189,8 @@ def test_admin_writes_record_who_from_the_token(admin):
     created = client.post("/api/rule-sets", headers=admin, json=body)
     assert created.status_code == 201
     data = created.json()
-    assert data["updated_by"] == "admin" and data["updated_at"].endswith("Z")
-    assert (data["rules"][0]["approved_by"], data["rules"][0]["proposed_by"]) == ("admin", None)
+    assert data["updated_by"] == "admin@example.com" and data["updated_at"].endswith("Z")
+    assert (data["rules"][0]["approved_by"], data["rules"][0]["proposed_by"]) == ("admin@example.com", None)
 
     assert client.post("/api/rule-sets", headers=admin, json=body).status_code == 409
     assert client.put("/api/rule-sets/ops", headers=admin, json={**body, "id": "other"}).status_code == 400
@@ -202,14 +202,14 @@ def test_admin_adds_edits_and_deletes_single_rules(admin, analyst):
     url = "/api/rule-sets/organisation/rules"
     added = client.post(url, headers=admin, json={**NOT_EMPTY, "approved_by": "mallory"})
     assert added.status_code == 201
-    assert (added.json()["status"], added.json()["approved_by"]) == ("active", "admin")
+    assert (added.json()["status"], added.json()["approved_by"]) == ("active", "admin@example.com")
     assert client.post(url, headers=admin, json=NOT_EMPTY).status_code == 409
 
     # Editing a proposal keeps it a proposal, whatever status the body carries.
     client.post("/api/rule-sets/organisation/proposals", headers=analyst, json={**NOT_EMPTY, "id": "idea"})
     edited = client.put(f"{url}/idea", headers=admin, json={**NOT_EMPTY, "id": "idea", "name": "Better", "status": "active"})
     assert (edited.json()["name"], edited.json()["status"], edited.json()["proposed_by"], edited.json()["approved_by"]) \
-        == ("Better", "proposed", "analyst", None)
+        == ("Better", "proposed", "analyst@example.com", None)
     assert client.put(f"{url}/idea", headers=admin, json=NOT_EMPTY).status_code == 400  # id mismatch
     assert client.put(f"{url}/nope", headers=admin, json={**NOT_EMPTY, "id": "nope"}).status_code == 404
 
@@ -244,7 +244,7 @@ def test_export_import_round_trip(viewer, admin):
     assert imported.status_code == 201
     stored = client.get("/api/rule-sets/supplier-copy", headers=viewer).json()
     assert [r["check"] for r in stored["rules"]] == [r["check"] for r in data["rules"]]
-    assert stored["updated_by"] == "admin"
+    assert stored["updated_by"] == "admin@example.com"
 
     again = client.post("/api/rule-sets/import", headers=admin, json=copy)
     assert again.status_code == 409 and "replace=true" in again.json()["detail"]
@@ -279,7 +279,7 @@ def test_rule_set_bodies_have_their_own_bounded_limit(admin):
     assert too_big_to_store.status_code == 413 and "512 KB" in too_big_to_store.json()["detail"]
     too_big_to_send = client.post("/api/rule-sets/import", headers=admin, json=big_set(11))
     assert too_big_to_send.status_code == 413 and too_big_to_send.json()["detail"] == "The request is too large."
-    assert client.post("/api/login", json={"username": "a", "password": "x" * 70_000}).status_code == 413
+    assert client.post("/api/login", json={"email": "a", "password": "x" * 70_000}).status_code == 413
 
 
 # ---------- run history ----------
@@ -292,7 +292,7 @@ def test_runs_are_saved_and_each_role_sees_its_own_view(analyst, viewer, admin):
 
     runs = client.get("/api/runs", headers=viewer).json()
     assert runs["kept_days"] == 7
-    assert runs["runs"][0] == {**runs["runs"][0], "id": run_id, "run_by": "analyst",
+    assert runs["runs"][0] == {**runs["runs"][0], "id": run_id, "run_by": "analyst@example.com",
                                "rule_set_ids": ["supplier"], "score": live["score"], "rows": 60}
 
     as_viewer = client.get(f"/api/runs/{run_id}", headers=viewer).json()

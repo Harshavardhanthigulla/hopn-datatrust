@@ -7,7 +7,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import auth, main
-from app.auth import ACCOUNTS, ALGORITHM, AUDIENCE, ISSUER, SECRET, issue_token, load_secret
+from conftest import PEOPLE, account
+from app.auth import ALGORITHM, AUDIENCE, ISSUER, SECRET, issue_token, load_secret
 from app.domain_packs import sample_path
 from app.views import filter_for_focus
 from app.quality import analyse
@@ -23,8 +24,9 @@ def bearer(token: str) -> dict[str, str]:
 
 def claims(**overrides) -> dict:
     now = datetime.now(timezone.utc)
-    base = {"iss": ISSUER, "aud": AUDIENCE, "sub": "admin", "org": "demo", "role": "Admin", "focus": "All",
-            "iat": now, "exp": now + timedelta(hours=1)}
+    admin = account("admin")
+    base = {"iss": ISSUER, "aud": AUDIENCE, "sub": str(admin.id), "org": str(admin.org_id), "ver": 0,
+            "role": "Admin", "focus": "All", "iat": now, "exp": now + timedelta(hours=1)}
     return {k: v for k, v in {**base, **overrides}.items() if v is not None}
 
 
@@ -36,10 +38,14 @@ def assert_401(response, phrase: str = "sign in"):
 
 # Login -----------------------------------------------------------------------------------
 
-@pytest.mark.parametrize("username, role, focus", [
+def login(email: str, password: str):
+    return client.post("/api/login", json={"email": email, "password": password})
+
+
+@pytest.mark.parametrize("who, role, focus", [
     ("admin", "Admin", "All"), ("analyst", "Analyst", "Finance"), ("viewer", "Viewer", "Operations")])
-def test_each_demo_account_can_sign_in(username, role, focus):
-    response = client.post("/api/login", json={"username": username, "password": f"{username}-demo"})
+def test_each_role_can_sign_in(who, role, focus):
+    response = login(*PEOPLE[who][:2])
     assert response.status_code == 200
     assert response.headers["cache-control"] == "no-store"
     body = response.json()
@@ -49,20 +55,20 @@ def test_each_demo_account_can_sign_in(username, role, focus):
     assert me.status_code == 200 and me.json() == body["user"]
 
 
-def test_username_is_case_and_space_insensitive():
-    assert client.post("/api/login", json={"username": "  Admin ", "password": "admin-demo"}).status_code == 200
+def test_email_is_case_and_space_insensitive():
+    assert login("  Admin@Example.com ", PEOPLE["admin"][1]).status_code == 200
 
 
 def test_wrong_password_and_unknown_user_get_the_same_answer():
-    wrong = client.post("/api/login", json={"username": "admin", "password": "analyst-demo"})
-    unknown = client.post("/api/login", json={"username": "mallory", "password": "admin-demo"})
+    wrong = login(PEOPLE["admin"][0], PEOPLE["analyst"][1])
+    unknown = login("mallory@example.com", PEOPLE["admin"][1])
     assert_401(wrong, "incorrect")
-    assert wrong.json() == unknown.json(), "the response must not reveal which usernames exist"
+    assert wrong.json() == unknown.json(), "the response must not reveal which emails have accounts"
 
 
 @pytest.mark.parametrize("body", [
-    {}, {"username": "admin"}, {"username": "", "password": "x"},
-    {"username": "admin", "password": "x" * 257}, {"username": "a" * 65, "password": "x"}])
+    {}, {"email": "admin@example.com"}, {"email": "", "password": "x"},
+    {"email": "admin@example.com", "password": "x" * 257}, {"email": "a" * 255, "password": "x"}])
 def test_malformed_login_requests_are_refused_before_hashing(body):
     assert client.post("/api/login", json=body).status_code == 422
 
@@ -72,7 +78,7 @@ def test_too_many_parallel_logins_get_429(monkeypatch):
         def acquire(self, timeout):
             return False
     monkeypatch.setattr(auth, "_hash_slots", Full())
-    response = client.post("/api/login", json={"username": "admin", "password": "admin-demo"})
+    response = login(*PEOPLE["admin"][:2])
     assert response.status_code == 429 and response.headers["retry-after"] == "2"
 
 
@@ -86,7 +92,7 @@ def test_missing_or_malformed_tokens_are_401(headers):
 
 
 @pytest.mark.parametrize("token_kind", [
-    "other_secret", "alg_none", "wrong_audience", "wrong_issuer", "unknown_user",
+    "other_secret", "alg_none", "wrong_audience", "wrong_issuer", "unknown_user", "old_version", "non_numeric_user",
     "missing_exp", "missing_sub", "other_organisation", "too_long", "tampered"])
 def test_forged_or_invalid_tokens_are_401(token_kind):
     tokens = {
@@ -94,28 +100,30 @@ def test_forged_or_invalid_tokens_are_401(token_kind):
         "alg_none": lambda: jwt.encode(claims(), None, algorithm="none"),
         "wrong_audience": lambda: jwt.encode(claims(aud="someone-else"), SECRET, algorithm=ALGORITHM),
         "wrong_issuer": lambda: jwt.encode(claims(iss="someone-else"), SECRET, algorithm=ALGORITHM),
-        "unknown_user": lambda: jwt.encode(claims(sub="mallory"), SECRET, algorithm=ALGORITHM),
+        "unknown_user": lambda: jwt.encode(claims(sub="999999"), SECRET, algorithm=ALGORITHM),
+        "old_version": lambda: jwt.encode(claims(ver=7), SECRET, algorithm=ALGORITHM),
+        "non_numeric_user": lambda: jwt.encode(claims(sub="admin"), SECRET, algorithm=ALGORITHM),
         "missing_exp": lambda: jwt.encode(claims(exp=None), SECRET, algorithm=ALGORITHM),
         "missing_sub": lambda: jwt.encode(claims(sub=None), SECRET, algorithm=ALGORITHM),
-        "other_organisation": lambda: jwt.encode(claims(org="acme"), SECRET, algorithm=ALGORITHM),
+        "other_organisation": lambda: jwt.encode(claims(org="999"), SECRET, algorithm=ALGORITHM),
         "too_long": lambda: "a" * 3000,
         # A real viewer token whose payload was edited to say admin: the signature no longer matches.
         "tampered": lambda: (lambda h, p, s: ".".join([h, jwt.utils.base64url_encode(
-            jwt.utils.base64url_decode(p).replace(b'"viewer"', b'"admin"')).decode(), s]))(
-            *issue_token(ACCOUNTS["viewer"])[0].split(".")),
+            jwt.utils.base64url_decode(p).replace(b'"Viewer"', b'"Admin"')).decode(), s]))(
+            *issue_token(account("viewer"))[0].split(".")),
     }
     assert_401(client.get("/api/me", headers=bearer(tokens[token_kind]())))
 
 
 def test_expired_token_says_so():
     past = datetime.now(timezone.utc) - timedelta(hours=9)
-    token, _ = issue_token(ACCOUNTS["admin"], now=past)
+    token, _ = issue_token(account("admin"), now=past)
     assert_401(client.get("/api/me", headers=bearer(token)), "expired")
 
 
 def test_role_comes_from_the_server_not_from_the_token():
     # Validly signed, but claims Admin for the viewer account: the server uses the account's real role.
-    token = jwt.encode(claims(sub="viewer", role="Admin", focus="All"), SECRET, algorithm=ALGORITHM)
+    token = jwt.encode(claims(sub=str(account("viewer").id), role="Admin", focus="All"), SECRET, algorithm=ALGORITHM)
     assert client.get("/api/me", headers=bearer(token)).json()["role"] == "Viewer"
     assert client.post("/api/check", headers=bearer(token), content=SAMPLE).status_code == 403
 
@@ -123,9 +131,9 @@ def test_role_comes_from_the_server_not_from_the_token():
 # Permissions -----------------------------------------------------------------------------
 
 def test_permissions_per_role():
-    assert ACCOUNTS["admin"].permissions == {"view_results", "run_checks", "propose_rules", "manage_rules"}
-    assert ACCOUNTS["analyst"].permissions == {"view_results", "run_checks", "propose_rules"}
-    assert ACCOUNTS["viewer"].permissions == {"view_results"}
+    assert account("admin").permissions == {"view_results", "run_checks", "propose_rules", "manage_rules", "manage_users"}
+    assert account("analyst").permissions == {"view_results", "run_checks", "propose_rules"}
+    assert account("viewer").permissions == {"view_results"}
     with pytest.raises(ValueError):
         auth.require("run_chekcs")  # a typo in an endpoint fails at startup, not silently
 
@@ -242,7 +250,7 @@ def test_signing_key_rules():
 # Request size limits (added in the Stage 3 security review) ------------------------------
 
 def test_oversized_login_bodies_are_refused_before_parsing():
-    big = b'{"username":"admin","password":"' + b"x" * 100_000 + b'"}'
+    big = b'{"email":"admin","password":"' + b"x" * 100_000 + b'"}'
     response = client.post("/api/login", content=big, headers={"Content-Type": "application/json",
                                                                 "Origin": "http://localhost:3000"})
     assert response.status_code == 413 and response.json()["detail"] == "The request is too large."
@@ -250,13 +258,13 @@ def test_oversized_login_bodies_are_refused_before_parsing():
 
 
 def test_oversized_bodies_without_a_size_header_are_counted():
-    chunks = iter([b'{"username":"admin","password":"', b"x" * 40_000, b"x" * 40_000, b'"}'])
+    chunks = iter([b'{"email":"admin","password":"', b"x" * 40_000, b"x" * 40_000, b'"}'])
     response = client.post("/api/login", content=chunks, headers={"Content-Type": "application/json"})
     assert response.status_code == 413
 
 
 def test_normal_logins_and_large_uploads_are_unaffected(analyst):
-    assert client.post("/api/login", json={"username": "viewer", "password": "viewer-demo"}).status_code == 200
+    assert login(*PEOPLE["viewer"][:2]).status_code == 200
     upload = b"id,amount\n" + b"".join(f"{i},{i}.50\n".encode() for i in range(80_000))  # ~1.2 MB
     assert len(upload) > 1_000_000
     assert client.post("/api/check", headers=analyst, content=upload).status_code == 200
@@ -268,11 +276,11 @@ def test_health_runs_on_the_event_loop():
 
 
 def test_every_route_in_the_api_schema_needs_a_sign_in():
-    """A route added later without a guard fails here, whatever its path: only /health and /api/login are public."""
+    """A route added later without a guard fails here, whatever its path: only health, sign-in and the invite link are public."""
     from fastapi.testclient import TestClient
     from app.main import app
 
-    public = {("get", "/health"), ("post", "/api/login")}
+    public = {("get", "/health"), ("post", "/api/login"), ("post", "/api/invite/check"), ("post", "/api/invite/accept")}
     client = TestClient(app)
     checked = 0
     for path, operations in app.openapi()["paths"].items():
@@ -280,7 +288,7 @@ def test_every_route_in_the_api_schema_needs_a_sign_in():
             if (method, path) in public:
                 continue
             url = (path.replace("{set_id}", "supplier").replace("{rule_id}", "x")
-                   .replace("{pack_id}", "supplier").replace("{run_id}", "1"))
+                   .replace("{pack_id}", "supplier").replace("{run_id}", "1").replace("{user_id}", "1"))
             assert client.request(method, url).status_code == 401, (method, path)
             checked += 1
-    assert checked >= 16
+    assert checked >= 22

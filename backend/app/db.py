@@ -7,6 +7,9 @@ Tables are created at startup (no migrations yet; listed as open).
 Rule sets are stored as validated JSON, so what is saved, exported and imported is exactly
 the `RuleSet` model. Every write is checked again with that model before it reaches the table.
 Runs keep the result without the cleaned file and with the first 100 routed rows, for 7 days.
+
+Access control is data: a user has one role, and `role_permissions` says what that role may do.
+Adding a role means adding rows, not changing code (see auth.py and users_api.py).
 """
 
 from __future__ import annotations
@@ -38,8 +41,72 @@ ORGANISATION_SET = {
     "description": "Rules this organisation defines in the interface, without code.", "active": True, "rules": [],
 }
 
+EMAIL_LENGTH = 254                # longest address email allows; who-fields below hold an email
+ORGANISATION_NAME = "HOPn Demo"   # one organisation for now; several are listed as future work
+DEPARTMENTS = ("All", "Finance", "Operations")  # the focuses rules are tagged with (rules.Focus)
+PERMISSIONS = {
+    "view_results": "See check results and rules",
+    "run_checks": "Upload data and run checks",
+    "propose_rules": "Propose new rules for approval",
+    "manage_rules": "Create, edit, approve and activate rules",
+    "manage_users": "Create, change and deactivate users",
+}
+# The roles a new database starts with. "Admin" is always given every permission.
+DEFAULT_ROLES = {
+    "Admin": ("Manages rules and users.", tuple(PERMISSIONS)),
+    "Analyst": ("Runs checks and proposes rules.", ("view_results", "run_checks", "propose_rules")),
+    "Viewer": ("Sees results only.", ("view_results",)),
+}
+
 JSON = sa.JSON().with_variant(JSONB(), "postgresql")
 metadata = sa.MetaData()
+
+organisations_table = sa.Table(
+    "organisations", metadata,
+    sa.Column("id", sa.Integer, primary_key=True),
+    sa.Column("name", sa.String(120), nullable=False, unique=True),
+)
+
+roles_table = sa.Table(
+    "roles", metadata,
+    sa.Column("id", sa.Integer, primary_key=True),
+    sa.Column("name", sa.String(32), nullable=False, unique=True),
+    sa.Column("description", sa.String(200), nullable=False, default=""),
+)
+
+permissions_table = sa.Table(
+    "permissions", metadata,
+    sa.Column("id", sa.Integer, primary_key=True),
+    sa.Column("code", sa.String(32), nullable=False, unique=True),
+    sa.Column("description", sa.String(200), nullable=False),
+)
+
+role_permissions_table = sa.Table(
+    "role_permissions", metadata,
+    sa.Column("role_id", sa.ForeignKey("roles.id"), primary_key=True),
+    sa.Column("permission_id", sa.ForeignKey("permissions.id"), primary_key=True),
+)
+
+users_table = sa.Table(
+    "users", metadata,
+    sa.Column("id", sa.Integer, primary_key=True),
+    sa.Column("org_id", sa.ForeignKey("organisations.id"), nullable=False),
+    sa.Column("email", sa.String(EMAIL_LENGTH), nullable=False, unique=True),  # stored in lower case
+    sa.Column("name", sa.String(80), nullable=False),
+    sa.Column("role_id", sa.ForeignKey("roles.id"), nullable=False),
+    sa.Column("department", sa.String(16), nullable=False),
+    sa.Column("salt", sa.LargeBinary),
+    sa.Column("password_hash", sa.LargeBinary),          # empty until the invite is accepted
+    sa.Column("active", sa.Boolean, nullable=False, default=True),
+    sa.Column("is_bootstrap", sa.Boolean, nullable=False, default=False),  # the ADMIN_EMAIL account
+    sa.Column("invite_hash", sa.String(64), unique=True),  # SHA-256 of the one-time link token
+    sa.Column("invite_expires", sa.DateTime),
+    sa.Column("failed_logins", sa.Integer, nullable=False, default=0),
+    sa.Column("locked_until", sa.DateTime),
+    sa.Column("token_version", sa.Integer, nullable=False, default=0),  # raised to end every session
+    sa.Column("created_by", sa.String(EMAIL_LENGTH), nullable=False),
+    sa.Column("created_at", sa.DateTime, nullable=False),
+)
 
 rule_sets_table = sa.Table(
     "rule_sets", metadata,
@@ -50,7 +117,7 @@ rule_sets_table = sa.Table(
     sa.Column("layer", sa.String(20), nullable=False),
     sa.Column("active", sa.Boolean, nullable=False),
     sa.Column("data", JSON, nullable=False),               # the full RuleSet as JSON
-    sa.Column("updated_by", sa.String(64)),
+    sa.Column("updated_by", sa.String(EMAIL_LENGTH)),
     sa.Column("updated_at", sa.DateTime, nullable=False),  # naive UTC on every database
 )
 
@@ -58,7 +125,7 @@ runs_table = sa.Table(
     "check_runs", metadata,
     sa.Column("id", sa.Integer, primary_key=True, autoincrement=True),
     sa.Column("created_at", sa.DateTime, nullable=False, index=True),
-    sa.Column("run_by", sa.String(64), nullable=False),
+    sa.Column("run_by", sa.String(EMAIL_LENGTH), nullable=False),
     sa.Column("rule_set_ids", JSON, nullable=False),
     sa.Column("score", sa.Float, nullable=False),
     sa.Column("rows", sa.Integer, nullable=False),
@@ -133,7 +200,7 @@ def transaction() -> Iterator[sa.Connection]:
 
 
 def init() -> None:
-    """Create the tables, add any missing built-in rule sets, and drop expired runs."""
+    """Create the tables, add missing roles and built-in rule sets, and drop expired runs."""
     metadata.create_all(engine)
     seed()
     purge_runs()
@@ -146,19 +213,46 @@ def reset() -> None:
 
 
 def seed() -> None:
-    """Insert the four domain packs and the empty Organisation set when they are missing.
+    """Insert the organisation, roles, permissions, domain packs and Organisation set when missing.
 
     Existing rows are never overwritten, so an Admin's edits to a pack survive restarts.
     """
     with transaction() as conn:
+        _insert_access_control(conn)
         _insert_defaults(conn, "system")
+
+
+def _insert_access_control(conn: sa.Connection) -> None:
+    """A role's permissions are written when the role is first created, so later changes to them
+    survive restarts. Admin alone is topped up, so a permission added in a new version reaches it.
+    """
+    if not conn.scalar(sa.select(organisations_table.c.id).limit(1)):
+        conn.execute(organisations_table.insert().values(name=ORGANISATION_NAME))
+    codes = set(conn.scalars(sa.select(permissions_table.c.code)))
+    for code, description in PERMISSIONS.items():
+        if code not in codes:
+            conn.execute(permissions_table.insert().values(code=code, description=description))
+    ids = dict(conn.execute(sa.select(permissions_table.c.code, permissions_table.c.id)).all())
+    for name, (description, granted) in DEFAULT_ROLES.items():
+        role_id = conn.scalar(sa.select(roles_table.c.id).where(roles_table.c.name == name))
+        new = role_id is None
+        if new:
+            role_id = conn.execute(roles_table.insert().values(
+                name=name, description=description)).inserted_primary_key[0]
+        if not new and name != "Admin":
+            continue
+        have = set(conn.scalars(sa.select(role_permissions_table.c.permission_id)
+                                .where(role_permissions_table.c.role_id == role_id)))
+        for code in granted:
+            if ids[code] not in have:
+                conn.execute(role_permissions_table.insert().values(role_id=role_id, permission_id=ids[code]))
 
 
 def restore_defaults(actor: str) -> None:
     """Drop every stored rule set and insert the original packs and the empty Organisation set.
 
-    The demo passwords are public, so any visitor can change the shared rules; this puts the
-    demo back. It is one transaction, so nobody sees a half-empty list. Saved runs are kept.
+    Rules are shared and testers change them, so this puts the demo back. It is one transaction,
+    so nobody sees a half-empty list. Saved runs and users are kept.
     """
     with transaction() as conn:
         conn.execute(rule_sets_table.delete())

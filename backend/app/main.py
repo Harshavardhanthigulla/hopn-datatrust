@@ -1,7 +1,7 @@
 """HOPn DataTrust API: uploads are read into memory, analysed and discarded.
 
-Every endpoint except /health needs a signed-in demo account, and each one checks the
-permission of that account's role on the server (see auth.py). Rule sets and the results
+Every endpoint except /health, sign-in and the two invite-link calls needs a signed-in user,
+and each one checks the permission of that user's role on the server (see auth.py). Rule sets and the results
 of checks (without the uploaded file) are stored in the database (see db.py, rule_api.py).
 """
 
@@ -21,11 +21,12 @@ from pydantic import BaseModel, Field
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from . import db
-from .auth import Account, authenticate, current_account, issue_token, require
+from .auth import Account, authenticate, current_account, end_sessions, ensure_admin, issue_token, require
 from .domain_packs import PACK_IDS, load_packs, sample_path
 from .quality import MAX_BYTES, QualityError, analyse
 from .rule_api import router as rule_router
 from .rules import RuleSet
+from .users_api import router as users_router
 from .views import filter_for_focus
 
 SAMPLE_PATH = Path(__file__).with_name("sample.csv")
@@ -107,7 +108,7 @@ class BodyLimit:
         await send({"type": "http.response.body", "body": body})
 
 
-app = FastAPI(title="HOPn DataTrust API", version="0.6.0")
+app = FastAPI(title="HOPn DataTrust API", version="0.7.0")
 # Innermost, so CORS headers are still added to a 413 and the browser can show the message.
 app.add_middleware(BodyLimit)
 origins = [origin.strip().rstrip("/") for origin in os.getenv(
@@ -123,8 +124,10 @@ app.add_middleware(
 app.add_middleware(GZipMiddleware, minimum_size=1000)
 
 load_packs()  # validate the built-in packs at startup, so a broken pack stops the deploy, not a check
-db.init()     # create tables, seed the packs and the Organisation set, drop runs older than 7 days
+db.init()     # create tables, seed roles, packs and the Organisation set, drop runs older than 7 days
+ensure_admin()  # the ADMIN_EMAIL account; on Render the API refuses to start without it
 app.include_router(rule_router)
+app.include_router(users_router)
 
 
 @app.exception_handler(QualityError)
@@ -161,14 +164,14 @@ async def health(response: Response) -> dict[str, str]:
 
 
 class Login(BaseModel):
-    username: str = Field(min_length=1, max_length=64)
+    email: str = Field(min_length=1, max_length=db.EMAIL_LENGTH)
     password: str = Field(min_length=1, max_length=256)  # bounded so a huge body cannot slow hashing
 
 
 @app.post("/api/login")
 def login(credentials: Login, response: Response) -> dict:
-    """Exchange a demo username and password for a signed token (sync: hashing runs in a worker thread)."""
-    account = authenticate(credentials.username, credentials.password)
+    """Exchange an email and password for a signed token (sync: hashing runs in a worker thread)."""
+    account = authenticate(credentials.email, credentials.password)
     token, expires_in = issue_token(account)
     response.headers["Cache-Control"] = "no-store"  # tokens must never be cached (RFC 6749)
     return {"access_token": token, "token_type": "bearer", "expires_in": expires_in, "user": account.public()}
@@ -179,6 +182,13 @@ def me(response: Response, account: Account = Depends(current_account)) -> dict:
     """Who is signed in, with their role, focus and permissions (the interface uses this to show options)."""
     response.headers["Cache-Control"] = "no-store"
     return account.public()
+
+
+@app.post("/api/logout", status_code=204)
+def logout(account: Account = Depends(current_account)) -> Response:
+    """End every session of the signed-in user, so a copied token stops working too."""
+    end_sessions(account.id)
+    return Response(status_code=204, headers=NO_STORE)
 
 
 def selected_rule_sets(rule_sets: str) -> list[RuleSet]:
@@ -201,7 +211,7 @@ def selected_rule_sets(rule_sets: str) -> list[RuleSet]:
 def record_run(result: dict, account: Account) -> dict:
     """Save the run for the organisation's history; a database problem never costs the visitor their result."""
     try:
-        return {"saved": True, **db.save_run(result, account.username)}
+        return {"saved": True, **db.save_run(result, account.email)}
     except SQLAlchemyError as exc:
         log.error("Could not save a run: %s", type(exc).__name__)
         return {"saved": False, "message": "This result could not be saved to the history; it is shown only now."}

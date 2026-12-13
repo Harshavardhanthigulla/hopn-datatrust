@@ -8,7 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import main, quality
-from app.auth import ACCOUNTS
+from conftest import account
 
 
 def test_fuzzy_is_advisory_and_severity_wins():
@@ -147,7 +147,7 @@ def test_stalled_upload_times_out_and_frees_the_slot(monkeypatch):
             await asyncio.sleep(5)
 
     with pytest.raises(quality.QualityError, match="took too long") as error:
-        asyncio.run(main.check(Stalled(), account=ACCOUNTS["analyst"]))
+        asyncio.run(main.check(Stalled(), account=account("analyst")))
     assert error.value.status == 408
     assert main.analysis_lock.acquire(blocking=False)
     main.analysis_lock.release()

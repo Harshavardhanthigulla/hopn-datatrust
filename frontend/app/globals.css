@@ -119,7 +119,7 @@ code { font-size: 12px; overflow-wrap: anywhere; }
 summary { font-weight: 700; }
 details[open] > summary { margin-bottom: 18px; }
 .result-section { margin-top: 45px; }
-.table-scroll { overflow: auto; max-height: 560px; margin-block: 20px; border: 1px solid var(--line); }
+.table-scroll { position: relative; overflow: auto; max-height: 560px; margin-block: 20px; border: 1px solid var(--line); } /* relative: keeps hidden labels inside */
 .table-scroll.column-table { max-height: 760px; }
 table { width: 100%; border-collapse: collapse; text-align: left; font-size: 14px; }
 caption { text-align: left; padding: 16px; background: #edf2f2; color: var(--muted); }
@@ -271,3 +271,12 @@ label.check input { width: 20px; height: 20px; min-height: 0; flex-shrink: 0; ma
 @media (max-width: 850px) { .nav .nav-account { padding: 10px; } .rules-layout, .login-panel { grid-template-columns: 1fr; } .rule-list li { grid-template-columns: 1fr; gap: 14px; } }
 @media (max-width: 600px) { .login-panel, .rule-form { padding: 22px; } .account-list li { flex-direction: column; align-items: flex-start; } .layer-scores article { flex-direction: column; align-items: flex-start; gap: 8px; } .workspace-bar nav { gap: 20px; } }
 @media (max-width: 600px) { .table-scroll table { min-width: 620px; } }
+
+/* Users and invitations. */
+.invite-link { border: 2px solid var(--accent); background: #eaf1ee; padding: 24px; margin-block: 22px; }
+.invite-link h2 { font-size: 21px; overflow-wrap: anywhere; }
+.invite-link input { margin-bottom: 14px; }
+.invite-link .row-actions { align-items: center; }
+
+.rule-form h2 { font-size: 21px; }
+.login-panel p a { color: var(--accent); font-weight: 600; text-decoration: underline; }

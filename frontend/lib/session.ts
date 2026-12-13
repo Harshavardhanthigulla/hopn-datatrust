@@ -1,13 +1,14 @@
 "use client";
 import { useSyncExternalStore } from "react";
 
-export type Permission = "view_results" | "run_checks" | "propose_rules" | "manage_rules";
-export type User = { username: string; name: string; role: "Admin" | "Analyst" | "Viewer"; focus: "All" | "Finance" | "Operations"; organisation: string; permissions: Permission[] };
+export type Permission = "view_results" | "run_checks" | "propose_rules" | "manage_rules" | "manage_users";
+// Roles are rows in the database, so a role is any name; what it may do is in `permissions`.
+export type User = { id: number; email: string; name: string; role: string; focus: "All" | "Finance" | "Operations"; organisation: string; permissions: Permission[] };
 export type Session = { token: string; user: User };
 
 // sessionStorage: the token disappears with the tab. The server checks every request,
 // so the stored user only decides which buttons are shown.
-const KEY = "hopn-session";
+const KEY = "hopn-session-v2"; // v2: users have an email, so older stored sessions are ignored
 const CHANGED = "hopn-session-changed";
 let cachedRaw: string | null = null;
 let cached: Session | null = null;
