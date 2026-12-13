@@ -51,10 +51,10 @@ def stamp_rule(rule: Rule, prev: Rule | None, admin: Account) -> Rule:
     `proposed_by` is kept from the stored rule (or the Admin, for a new proposal); a rule that
     is active after the write counts as approved by this Admin if it is new, newly active or changed.
     """
-    proposed_by = prev.proposed_by if prev else (admin.username if rule.status == "proposed" else None)
+    proposed_by = prev.proposed_by if prev else (admin.email if rule.status == "proposed" else None)
     approved_by = prev.approved_by if prev else None
     if rule.status == "active" and (prev is None or _content(prev) != _content(rule)):
-        approved_by = admin.username
+        approved_by = admin.email
     return rule.model_copy(update={"proposed_by": proposed_by, "approved_by": approved_by})
 
 
@@ -62,7 +62,7 @@ def stamp(new: RuleSet, old: RuleSet | None, admin: Account) -> RuleSet:
     """Set the who-fields of an Admin's full write (create, replace, import) on the server."""
     before = {r.id: r for r in old.rules} if old else {}
     rules = [stamp_rule(rule, before.get(rule.id), admin) for rule in new.rules]
-    return new.model_copy(update={"rules": rules, "updated_by": admin.username, "updated_at": _now()})
+    return new.model_copy(update={"rules": rules, "updated_by": admin.email, "updated_at": _now()})
 
 
 def _dump(rule_set: RuleSet) -> dict:
@@ -117,7 +117,7 @@ def import_rule_set(rule_set: RuleSet, response: Response, admin: Admin,
 @router.post("/rule-sets/reset")
 def reset_rule_sets(admin: Admin) -> dict:
     """Restore the four original packs and an empty Organisation set; removes every other rule set."""
-    db.restore_defaults(admin.username)
+    db.restore_defaults(admin.email)
     return {"rule_sets": [_dump(rs) for rs in db.list_rule_sets()]}
 
 
@@ -131,7 +131,7 @@ def replace_rule_set(set_id: SetId, rule_set: RuleSet, admin: Admin) -> dict:
 
 def _set_active(set_id: str, admin: Account, active: bool) -> dict:
     return _dump(db.update_rule_set(set_id, lambda old: old.model_copy(
-        update={"active": active, "updated_by": admin.username, "updated_at": _now()})))
+        update={"active": active, "updated_by": admin.email, "updated_at": _now()})))
 
 
 @router.post("/rule-sets/{set_id}/activate")
@@ -155,7 +155,7 @@ def _change_rule(set_id: str, rule_id: str, actor: Account, apply: Callable[[Rul
             raise db.StoreError(f"There is no rule '{rule_id}' in the rule set '{set_id}'.", 404)
         rules = list(old.rules)
         rules[position] = apply(rules[position])
-        return old.model_copy(update={"rules": rules, "updated_by": actor.username, "updated_at": _now()})
+        return old.model_copy(update={"rules": rules, "updated_by": actor.email, "updated_at": _now()})
     saved = db.update_rule_set(set_id, change)
     return next(r for r in saved.rules if r.id == rule_id).model_dump(mode="json")
 
@@ -183,7 +183,7 @@ def change_rule(set_id: SetId, rule_id: RuleId, change: RuleChange, admin: Admin
             raise db.StoreError(f"This rule is {rule.status}: use approve or reject for proposals.", 409)
         updated = rule.model_copy(update=change.model_dump(exclude_none=True))
         if updated.status == "active" and _content(updated) != _content(rule):
-            updated = updated.model_copy(update={"approved_by": admin.username})
+            updated = updated.model_copy(update={"approved_by": admin.email})
         return updated
     return _change_rule(set_id, rule_id, admin, apply)
 
@@ -208,7 +208,7 @@ def delete_rule(set_id: SetId, rule_id: RuleId, admin: Admin) -> dict:
         rules = [r for r in old.rules if r.id != rule_id]
         if len(rules) == len(old.rules):
             raise db.StoreError(f"There is no rule '{rule_id}' in the rule set '{set_id}'.", 404)
-        return old.model_copy(update={"rules": rules, "updated_by": admin.username, "updated_at": _now()})
+        return old.model_copy(update={"rules": rules, "updated_by": admin.email, "updated_at": _now()})
     return _dump(db.update_rule_set(set_id, change))
 
 
@@ -216,7 +216,7 @@ def _add_rule(set_id: str, rule: Rule, actor: Account) -> dict:
     def change(old: RuleSet) -> RuleSet:
         if any(r.id == rule.id for r in old.rules):
             raise db.StoreError(f"A rule with the id '{rule.id}' already exists in '{set_id}'. Choose another id.", 409)
-        return old.model_copy(update={"rules": [*old.rules, rule], "updated_by": actor.username, "updated_at": _now()})
+        return old.model_copy(update={"rules": [*old.rules, rule], "updated_by": actor.email, "updated_at": _now()})
     saved = db.update_rule_set(set_id, change)
     return next(r for r in saved.rules if r.id == rule.id).model_dump(mode="json")
 
@@ -231,14 +231,14 @@ def add_rule(set_id: SetId, rule: Rule, admin: Admin) -> dict:
 def propose_rule(set_id: SetId, rule: Rule, proposer: Proposer) -> dict:
     """Add a rule as a proposal. It is inactive and does not affect any check until an Admin approves it."""
     return _add_rule(set_id, rule.model_copy(update={
-        "status": "proposed", "proposed_by": proposer.username, "approved_by": None}), proposer)
+        "status": "proposed", "proposed_by": proposer.email, "approved_by": None}), proposer)
 
 
 def _decide(set_id: str, rule_id: str, admin: Account, status: Literal["active", "rejected"]) -> dict:
     def apply(rule: Rule) -> Rule:
         if rule.status != "proposed":
             raise db.StoreError(f"Only proposed rules can be approved or rejected; this one is {rule.status}.", 409)
-        return rule.model_copy(update={"status": status, "approved_by": admin.username if status == "active" else None})
+        return rule.model_copy(update={"status": status, "approved_by": admin.email if status == "active" else None})
     return _change_rule(set_id, rule_id, admin, apply)
 
 

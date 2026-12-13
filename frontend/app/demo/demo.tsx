@@ -15,7 +15,7 @@ type CheckResult = QualityResult & { run: ({ saved: true } & Pick<Run, "id" | "k
 
 export default function Demo() {
   return <Workspace>{user => can(user, "run_checks") ? <Checker /> : <section className="notice"><h2>Your role sees results only</h2>
-    <p>As a Viewer you can open every saved check, in your own view. Running a check needs an Analyst or Admin account.</p><div className="actions"><Link className="button" href="/results/">See the results</Link></div></section>}</Workspace>;
+    <p>You can open every saved check, in your own view. Running a check needs a role that may run checks, such as Analyst or Admin.</p><div className="actions"><Link className="button" href="/results/">See the results</Link></div></section>}</Workspace>;
 }
 
 function Checker() {
@@ -107,7 +107,7 @@ function Checker() {
       <div><p className="eyebrow">2. Choose the data</p><label htmlFor="csv-file">Choose your CSV</label><input id="csv-file" type="file" accept=".csv,text/csv" disabled={busy} aria-describedby="file-help" onChange={(event) => { setFile(event.target.files?.[0] || null); setError(""); }} />
         <p id="file-help" className="small">Synthetic data only. UTF-8 with a header row, up to 5 MB, 100,000 rows, 200 columns and 1 million cells.</p>
         <div className="actions"><button className="button" disabled={busy} onClick={() => void analyse(false)}>Check my CSV</button><button className="button secondary" disabled={busy} onClick={() => void analyse(true)}>{hasSample ? "Use this pack’s sample" : "Use sample file"}</button></div>
-        <p className="small"><strong>What is kept:</strong> your file is not stored. The result, with up to 3 example rows per finding, is saved for 7 days, and anyone using the demo accounts can open it.</p></div>
+        <p className="small"><strong>What is kept:</strong> your file is not stored. The result, with up to 3 example rows per finding, is saved for 7 days, and every user of this demo organisation can open it.</p></div>
     </section>
     <div className="status-line"><p role="status" aria-live="polite">{message}</p>{busy && <button className="text-button" onClick={() => running.current?.abort()}>Cancel request</button>}</div>
     {error && <p className="error-message" role="alert">{error}</p>}
